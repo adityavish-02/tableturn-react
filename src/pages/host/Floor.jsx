@@ -13,6 +13,7 @@ import { explain } from '../../data/messages.js';
 import { ALL_STATE_NAMES, BRANCH, SECTIONS, STATES } from '../../data/restaurant.js';
 import { useFloor, useTable } from '../../hooks/useTableTurn.js';
 import { useApp, usePartyList } from '../../state/AppContext.jsx';
+import { useToast } from '../../components/Toast.jsx';
 
 function Segmented({ label, options, value, onChange }) {
   return (
@@ -40,6 +41,7 @@ function Outcome({ answer, facts, ok }) {
 /** The host assigns or seats a party here. */
 function SeatForm({ table }) {
   const { post } = useApp();
+  const { push } = useToast();
   const list = usePartyList();
   const [picked, setPicked] = useState(null);
   const [answer, setAnswer] = useState(null);
@@ -54,6 +56,8 @@ function SeatForm({ table }) {
     try {
       const res = await post(path, body);
       setAnswer({ kind, ...res });
+      if (res.ok) push(`${table.no} updated (${kind.replace('_', ' ')}).`, 'ok');
+      else push(explain({ kind, ...res }, { partyId: table.partyId ?? party, table: table.no }).title, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -121,6 +125,7 @@ function SeatForm({ table }) {
 /** Joseph marks the table: Confirm seated (if assigned), Leave when the party goes, Clear once wiped. */
 function StaffActions({ table }) {
   const { post } = useApp();
+  const { push } = useToast();
   const current = table?.seatingId ?? null;
   const [seating, setSeating] = useState(null);
   const [answer, setAnswer] = useState(null);
@@ -132,7 +137,10 @@ function StaffActions({ table }) {
     setSeating(acting);
     setSubmitting(true);
     try {
-      setAnswer({ kind, ...(await post(`/seatings/${acting}/${kind}`)) });
+      const res = await post(`/seatings/${acting}/${kind}`);
+      setAnswer({ kind, ...res });
+      if (res.ok) push(`${table.no} ${kind === 'clear' ? 'cleared and ready' : kind === 'leave' ? 'marked left' : 'seated'}.`, 'ok');
+      else push(explain({ kind, ...res }, { seatingId: acting, table: table.no }).title, 'error');
     } finally {
       setSubmitting(false);
     }

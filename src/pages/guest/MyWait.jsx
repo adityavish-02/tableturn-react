@@ -1,12 +1,10 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import BackendBanner from '../../components/BackendBanner.jsx';
-import Icon from '../../components/Icon.jsx';
 import Problem from '../../components/Problem.jsx';
 import { SkeletonLines } from '../../components/Skeleton.jsx';
 import { formatTime } from '../../data/format.js';
 import { BRANCH } from '../../data/restaurant.js';
-import { useGuestByCode, useParties, useParty } from '../../hooks/useTableTurn.js';
+import { useGuestByCode } from '../../hooks/useTableTurn.js';
 import { useApp } from '../../state/AppContext.jsx';
 
 /** The party card: the wait quoted at the stand, live place in line, and actual wait once seated. */
@@ -74,42 +72,9 @@ function WaitCard({ party, now }) {
   );
 }
 
-function PartyPicker() {
-  const { setGuestParty } = useApp();
-  const partiesQuery = useParties();
-  if (partiesQuery.isLoading) return <SkeletonLines rows={4} label="Loading parties" />;
-  if (partiesQuery.isError) {
-    return (
-      <>
-        <BackendBanner error={partiesQuery.error} onRetry={() => partiesQuery.refetch()} />
-        {!partiesQuery.error?.networkError && <Problem answer={partiesQuery.error} />}
-      </>
-    );
-  }
-  const parties = partiesQuery.data?.parties ?? [];
-  if (parties.length === 0) {
-    return (
-      <div className="empty">
-        <Icon name="users" size={28} />
-        <p className="empty-title">No party on the list yet</p>
-        <p className="empty-text">Add one as Meera, the host, then come back and be that guest.</p>
-      </div>
-    );
-  }
-  return (
-    <div className="pick-parties">
-      {parties.map((p) => (
-        <button key={p.partyId} type="button" className="pick-party" onClick={() => setGuestParty(p.partyId)}>
-          <span className="mono">{p.partyId}</span><strong>{p.name}</strong><span className="muted">{p.covers} {p.covers === 1 ? 'cover' : 'covers'} · {p.state}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/** A guest's view of their own party: via ?code=GUESTCODE, entered code, or selected party. */
+/** A guest's view of their own party: exclusively via ?code=GUESTCODE or code input (no account needed). */
 export default function MyWait() {
-  const { guestParty, setGuestParty, now } = useApp();
+  const { now } = useApp();
   const [params, setParams] = useSearchParams();
   const urlCode = params.get('code') ?? '';
   const [codeInput, setCodeInput] = useState(urlCode);
@@ -117,16 +82,7 @@ export default function MyWait() {
   function submitCode(e) {
     e.preventDefault();
     const cleaned = codeInput.trim().toUpperCase();
-    if (cleaned) {
-      setGuestParty(null);
-      setParams({ code: cleaned });
-    }
-  }
-
-  function clearSelection() {
-    setGuestParty(null);
-    setCodeInput('');
-    setParams({});
+    if (cleaned) setParams({ code: cleaned });
   }
 
   return (
@@ -136,48 +92,30 @@ export default function MyWait() {
           <p className="eyebrow">{BRANCH.name} · your table</p>
           <h1 className="page-title">My wait</h1>
         </div>
-        {(urlCode || guestParty) && (
-          <button type="button" className="btn btn-soft" onClick={clearSelection}>Switch party / code</button>
+        {urlCode && (
+          <button type="button" className="btn btn-soft" onClick={() => { setCodeInput(''); setParams({}); }}>
+            Enter another code
+          </button>
         )}
       </div>
 
       {urlCode ? (
         <PartyByCode code={urlCode} now={now} />
-      ) : guestParty ? (
-        <Party id={guestParty} now={now} />
       ) : (
-        <>
-          <form className="card" onSubmit={submitCode} style={{ padding: 20, marginBottom: 24 }}>
-            <label className="field-label" htmlFor="guest-code-input">Have a guest code?</label>
-            <div className="drawer-form-row" style={{ marginTop: 8 }}>
-              <input id="guest-code-input" className="input mono" value={codeInput}
-                onChange={(e) => setCodeInput(e.target.value)} placeholder="Enter 8-character code, e.g. 7K9M2PQR" />
-              <button type="submit" className="btn btn-primary">Check status</button>
-            </div>
-          </form>
-          <h2 className="section-title">Which party are you?</h2>
-          <PartyPicker />
-        </>
+        <form className="card" onSubmit={submitCode} style={{ padding: 24, maxWidth: 520 }}>
+          <label className="field-label" htmlFor="guest-code-input">Enter your party code</label>
+          <p className="field-help" style={{ marginTop: 4, marginBottom: 12 }}>
+            Use the 8-character code printed on your waitlist ticket or scan its QR code.
+          </p>
+          <div className="drawer-form-row">
+            <input id="guest-code-input" className="input mono" value={codeInput}
+              onChange={(e) => setCodeInput(e.target.value)} placeholder="e.g. 7K9M2PQR" required />
+            <button type="submit" className="btn btn-primary">Check status</button>
+          </div>
+        </form>
       )}
     </div>
   );
-}
-
-function Party({ id, now }) {
-  const partyQuery = useParty(id);
-  if (partyQuery.isLoading) return <SkeletonLines rows={4} label="Loading your wait" />;
-  if (partyQuery.isError) {
-    return (
-      <Problem answer={partyQuery.error} facts={{ partyId: id }}>
-        {partyQuery.error?.networkError && (
-          <button type="button" className="btn btn-soft problem-action" onClick={() => partyQuery.refetch()}>
-            Retry
-          </button>
-        )}
-      </Problem>
-    );
-  }
-  return <WaitCard party={partyQuery.data} now={now} />;
 }
 
 function PartyByCode({ code, now }) {

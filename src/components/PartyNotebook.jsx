@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatDay, formatTime, formatWhen } from '../data/format.js';
 import { useParty } from '../hooks/useTableTurn.js';
+import GuestQr from './GuestQr.jsx';
 import Icon from './Icon.jsx';
 import Problem from './Problem.jsx';
 import ScrollThumb from './ScrollThumb.jsx';
@@ -115,6 +116,7 @@ export default function PartyNotebook({ id, onClose }) {
                   <strong>Notes:</strong> {party.notes}
                 </p>
               )}
+              {party.guestCode && <GuestQr code={party.guestCode} size={88} />}
 
               <div className="nb-section">
                 <h3 className="nb-hand">What happened</h3>

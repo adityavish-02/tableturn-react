@@ -3,7 +3,9 @@ import { api, unwrap } from '../api/client.js';
 import { BRANCH } from '../data/restaurant.js';
 
 export const queryKeys = {
+  publicSummary: ['publicSummary'],
   settings: ['settings'],
+  users: ['users'],
   floor: (section = '', state = '') => ['floor', BRANCH.code, section, state],
   table: (no) => ['table', BRANCH.code, no],
   parties: (filters = {}) => ['parties', filters],
@@ -17,6 +19,21 @@ const POLL_MS = 20_000;
 
 async function fetchOrThrow(path) {
   return unwrap(await api.get(path));
+}
+
+export function usePublicSummary() {
+  return useQuery({
+    queryKey: queryKeys.publicSummary,
+    queryFn: () => fetchOrThrow('/public/summary'),
+    refetchInterval: POLL_MS,
+  });
+}
+
+export function useUsers() {
+  return useQuery({
+    queryKey: queryKeys.users,
+    queryFn: () => fetchOrThrow('/users'),
+  });
 }
 
 export function useSettings() {
@@ -118,6 +135,7 @@ export function useAnalytics({ from, to } = {}) {
 export function useInvalidateTableTurn() {
   const qc = useQueryClient();
   return () => {
+    qc.invalidateQueries({ queryKey: ['publicSummary'] });
     qc.invalidateQueries({ queryKey: ['floor'] });
     qc.invalidateQueries({ queryKey: ['table'] });
     qc.invalidateQueries({ queryKey: ['parties'] });
@@ -126,6 +144,7 @@ export function useInvalidateTableTurn() {
     qc.invalidateQueries({ queryKey: ['events'] });
     qc.invalidateQueries({ queryKey: ['analytics'] });
     qc.invalidateQueries({ queryKey: ['settings'] });
+    qc.invalidateQueries({ queryKey: ['users'] });
   };
 }
 

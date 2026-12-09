@@ -11,7 +11,7 @@ export function setAuthTokenProvider(fn) {
 
 export function getApiBaseUrl() {
   const configured = import.meta.env?.VITE_API_BASE_URL;
-  return (configured || 'http://localhost:8080').replace(/\/+$/, '');
+  return (configured || 'http://localhost:8001').replace(/\/+$/, '');
 }
 
 export class ApiError extends Error {
@@ -55,10 +55,13 @@ function normalizeErrorBody(rawBody, status) {
 function combineSignals(externalSignal, timeoutMs) {
   const controller = new AbortController();
   let timedOut = false;
-  const timer = timeoutMs > 0 ? setTimeout(() => {
-    timedOut = true;
-    controller.abort(new DOMException('Request timed out', 'TimeoutError'));
-  }, timeoutMs) : null;
+  const timer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort(new DOMException('Request timed out', 'TimeoutError'));
+        }, timeoutMs)
+      : null;
 
   const onExternalAbort = () => controller.abort(externalSignal.reason);
   if (externalSignal) {
@@ -91,7 +94,11 @@ const SUPPORTS_FETCH_SIGNAL = (() => {
   }
 })();
 
-export async function request(method, path, { body, signal, timeoutMs = DEFAULT_TIMEOUT_MS, headers = {} } = {}) {
+export async function request(
+  method,
+  path,
+  { body, signal, timeoutMs = DEFAULT_TIMEOUT_MS, headers = {} } = {},
+) {
   const url = `${getApiBaseUrl()}${path.startsWith('/') ? path : `/${path}`}`;
   const reqHeaders = { Accept: 'application/json', ...headers };
   const token = authTokenProvider();
@@ -120,7 +127,10 @@ export async function request(method, path, { body, signal, timeoutMs = DEFAULT_
           fetchPromise,
           new Promise((_, reject) => {
             if (timeoutMs > 0) {
-              timerId = setTimeout(() => reject(new DOMException('Request timed out', 'TimeoutError')), timeoutMs);
+              timerId = setTimeout(
+                () => reject(new DOMException('Request timed out', 'TimeoutError')),
+                timeoutMs,
+              );
             }
           }),
         ]);

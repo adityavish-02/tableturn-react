@@ -1,32 +1,45 @@
-import { screen, within } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { setAuthTokenProvider } from '../src/api/client.js';
 import { openApp } from './app.jsx';
 import { FRI_1940, MINUTE, clear, clockAt, jump, join, leave, person, seat, twentySecondsPass } from './given.js';
-import { reading, wordsOf } from './look.js';
+import { reading } from './look.js';
 
-const partyButton = (id) => screen.getByRole('button', { name: new RegExp(`^${id}`) });
+async function asStaffAction(fn) {
+  setAuthTokenProvider(() => 'mock-token-ravi');
+  try {
+    return await fn();
+  } finally {
+    setAuthTokenProvider(null);
+  }
+}
 
-/** The Kulkarnis (6) join at 19:40 and the clock moves on by `minutes`; the guest opens My wait and picks W001. */
+/** The Kulkarnis (6) join at 19:40 and the clock moves on by `minutes`; the guest opens My wait by their guest code. */
 async function kulkarniWaiting(minutes, more) {
   clockAt(FRI_1940);
+  let guestCode = '';
   const app = await openApp('/guest', {
+    as: 'guest',
     before: async (api) => {
-      await join(api, 'Kulkarni', 6);
+      const joined = await join(api, 'Kulkarni', 6);
+      guestCode = joined.guestCode;
       if (more) await more(api);
       jump(minutes * MINUTE);
     },
   });
   const user = person();
-  await user.click(await screen.findByRole('button', { name: /^W001/ }));
+  await user.type(screen.getByLabelText('Enter your party code'), guestCode);
+  await user.click(screen.getByRole('button', { name: 'Check status' }));
   await screen.findByText('Party W001');
-  return { ...app, user };
+  return { ...app, user, guestCode };
 }
 
 afterEach(() => vi.useRealTimers());
 
-describe('F-09 · The guest\'s own screen', () => {
-  test('with no party chosen, /guest asks "Which party are you?" with a button per party, newest first', async () => {
+describe("F-09 · The guest's own screen", () => {
+  test('without a code, /guest asks for a party code without listing other guests', async () => {
     await openApp('/guest', {
+      as: 'guest',
       before: async (api) => {
         await join(api, 'Kulkarni', 6);
         await join(api, 'Shah', 2);
@@ -34,40 +47,36 @@ describe('F-09 · The guest\'s own screen', () => {
     });
     expect(screen.getByText("Kothari's · your table")).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'My wait' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Which party are you?' })).toBeInTheDocument();
-    const first = await screen.findByRole('button', { name: /^W002/ });
-    const kulkarni = partyButton('W001');
-    expect(wordsOf(first)).toBe('W002 Shah 2 covers · waiting');
-    expect(within(kulkarni).getByText('W001')).toBeInTheDocument();
-    expect(within(kulkarni).getByText('Kulkarni')).toBeInTheDocument();
-    expect(within(kulkarni).getByText('6 covers · waiting')).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: /^W\d{3}/ })).toEqual([first, kulkarni]);
+    expect(screen.getByLabelText('Enter your party code')).toBeInTheDocument();
+    expect(screen.queryByText('Kulkarni')).not.toBeInTheDocument();
+    expect(screen.queryByText('Shah')).not.toBeInTheDocument();
   });
 
-  test('a party of one reads "1 cover · waiting" on its button', async () => {
-    await openApp('/guest', { before: (api) => join(api, 'Iyer', 1) });
-    const iyer = await screen.findByRole('button', { name: /^W001/ });
-    expect(within(iyer).getByText('1 cover · waiting')).toBeInTheDocument();
+  test('direct link /guest?code=<code> loads that party immediately without logging in', async () => {
+    let created;
+    await openApp('/guest', {
+      as: 'guest',
+      before: async (api) => {
+        created = await join(api, 'Iyer', 1);
+      },
+    });
+    const user = person();
+    await user.type(screen.getByLabelText('Enter your party code'), created.guestCode);
+    await user.click(screen.getByRole('button', { name: 'Check status' }));
+    expect(await screen.findByText('Party W001')).toBeInTheDocument();
+    expect(screen.getByText('Iyer · 1 cover')).toBeInTheDocument();
   });
 
-  test('with nobody on the list it says "No party on the list yet"', async () => {
-    await openApp('/guest');
-    expect(await screen.findByText('No party on the list yet')).toBeInTheDocument();
-    expect(screen.getByText('Add one as Meera, the host, then come back and be that guest.')).toBeInTheDocument();
+  test('unknown guest code shows an error instead of leaking party state', async () => {
+    await openApp('/guest?code=BADCODE1', { as: 'guest' });
+    expect(await screen.findByText('No such party')).toBeInTheDocument();
   });
 
-  test('clicking W001 Kulkarni gives way to the card: "Party W001", "Kulkarni · 6 covers", "Place" 1, and the header names the Kulkarni party', async () => {
-    await kulkarniWaiting(0);
-    expect(screen.queryByRole('heading', { name: 'Which party are you?' })).not.toBeInTheDocument();
-    expect(screen.getByText('Party W001')).toBeInTheDocument();
-    expect(screen.getByText('Kulkarni · 6 covers')).toBeInTheDocument();
-    expect(screen.getByText(reading('Place', '1'))).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Kulkarni party/ })).toBeInTheDocument();
-  });
-
-  test('while waiting the card reads "40 min quoted", "Waiting 12 min so far · joined at 19:40" and "Meera will call Kulkarni when a table is ready."', async () => {
+  test('while waiting the card reads "40 min quoted", "Waiting 12 min so far · joined at 19:40" and estimated wait', async () => {
     await kulkarniWaiting(12);
+    expect(screen.getByText(reading('Place', '1'))).toBeInTheDocument();
     expect(screen.getByText(reading('40', 'min quoted'))).toBeInTheDocument();
+    expect(screen.getByText(/Estimated remaining wait:/)).toBeInTheDocument();
     expect(screen.getByText(reading('Waiting', '12 min', 'so far · joined at 19:40'))).toBeInTheDocument();
     expect(screen.getByText('Meera will call Kulkarni when a table is ready.')).toBeInTheDocument();
     expect(screen.queryByText(/past the quote/)).not.toBeInTheDocument();
@@ -80,13 +89,17 @@ describe('F-09 · The guest\'s own screen', () => {
 
   test('as minutes pass, the waiting minutes grow on their own every 20 seconds', async () => {
     clockAt(FRI_1940);
+    let created;
     await openApp('/guest', {
+      as: 'guest',
       before: async (api) => {
-        await join(api, 'Kulkarni', 6);
+        created = await join(api, 'Kulkarni', 6);
         jump(12 * MINUTE + 50 * 1000);
       },
     });
-    await person().click(await screen.findByRole('button', { name: /^W001/ }));
+    const user = person();
+    await user.type(screen.getByLabelText('Enter your party code'), created.guestCode);
+    await user.click(screen.getByRole('button', { name: 'Check status' }));
     expect(await screen.findByText(reading('Waiting', '12 min', 'so far · joined at 19:40'))).toBeInTheDocument();
     await twentySecondsPass();
     expect(screen.getByText(reading('Waiting', '13 min', 'so far · joined at 19:40'))).toBeInTheDocument();
@@ -94,7 +107,7 @@ describe('F-09 · The guest\'s own screen', () => {
 
   test('once Meera seats the party, the card shows "Quoted" 40 min, "Waited" 14 min and "Table" T19, and the minutes stop', async () => {
     const { api } = await kulkarniWaiting(14);
-    await seat(api, 'W001', 'T19');
+    await asStaffAction(() => seat(api, 'W001', 'T19'));
     await twentySecondsPass();
     expect(screen.getByText(reading('Quoted', '40 min'))).toBeInTheDocument();
     expect(screen.getByText(reading('Waited', '14 min'))).toBeInTheDocument();
@@ -112,7 +125,7 @@ describe('F-09 · The guest\'s own screen', () => {
       await leave(a, 'T19');
     });
     expect(screen.getByText("Thanks for coming to Kothari's.")).toBeInTheDocument();
-    await clear(api, 'T19');
+    await asStaffAction(() => clear(api, 'T19'));
     await twentySecondsPass();
     expect(screen.getByText("Thanks for coming to Kothari's.")).toBeInTheDocument();
     expect(screen.getByText(reading('Table', 'T19'))).toBeInTheDocument();

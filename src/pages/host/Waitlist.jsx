@@ -11,6 +11,7 @@ import { fieldWords } from '../../data/messages.js';
 import { BRANCH } from '../../data/restaurant.js';
 import { useParties, useSettings } from '../../hooks/useTableTurn.js';
 import { useApp } from '../../state/AppContext.jsx';
+import { useToast } from '../../components/Toast.jsx';
 
 function JoinResult({ answer, sent, queue, onOpen, onNext }) {
   if (!answer) {
@@ -30,6 +31,7 @@ function JoinResult({ answer, sent, queue, onOpen, onNext }) {
 
 function EditPartyModal({ party, maxCovers, onClose }) {
   const { patch } = useApp();
+  const { push } = useToast();
   const [name, setName] = useState(party.name);
   const [covers, setCovers] = useState(party.covers);
   const [phone, setPhone] = useState('');
@@ -49,7 +51,12 @@ function EditPartyModal({ party, maxCovers, onClose }) {
       const res = await patch(`/parties/${party.partyId}`, body);
       setSent(body);
       setAnswer(res);
-      if (res.ok) onClose();
+      if (res.ok) {
+        push(`Updated party ${party.partyId}.`, 'ok');
+        onClose();
+      } else {
+        push(res.body?.message ?? 'Could not update party.', 'error');
+      }
     } finally {
       setSaving(false);
     }
@@ -107,6 +114,7 @@ function EditPartyModal({ party, maxCovers, onClose }) {
 
 export default function Waitlist() {
   const { post, now } = useApp();
+  const { push } = useToast();
   const [name, setName] = useState('');
   const [covers, setCovers] = useState(2);
   const [phone, setPhone] = useState('');
@@ -140,7 +148,14 @@ export default function Waitlist() {
       const result = await post('/waitlist', body);
       setSent(body);
       setAnswer(result);
-      if (result.status === 201) { setName(''); setPhone(''); setNotes(''); }
+      if (result.status === 201) {
+        setName('');
+        setPhone('');
+        setNotes('');
+        push(`Added ${result.body.partyId} to the waitlist.`, 'ok');
+      } else {
+        push(result.body?.message ?? 'Could not add party.', 'error');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -150,7 +165,12 @@ export default function Waitlist() {
     e.stopPropagation();
     setActionError(null);
     const res = await post(`/parties/${partyId}/${action}`);
-    if (!res.ok) setActionError({ answer: res, facts: { partyId } });
+    if (!res.ok) {
+      setActionError({ answer: res, facts: { partyId } });
+      push(res.body?.message ?? 'Action refused.', 'error');
+    } else {
+      push(`Party ${partyId} marked ${action.replace('-', ' ')}.`, 'ok');
+    }
   }
 
   return (

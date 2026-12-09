@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatTime } from '../data/format.js';
 import { BRANCH } from '../data/restaurant.js';
+import GuestQr from './GuestQr.jsx';
 import Icon from './Icon.jsx';
 
 /**
@@ -103,6 +104,7 @@ export default function HandTicket({ party, queue, onDone, onOpen }) {
               )}
               {' '}<button type="button" className="link-btn" onClick={() => onOpen(party.partyId)}>Open {party.partyId}’s record <Icon name="arrow" size={14} /></button>
             </p>
+            {party.guestCode && <GuestQr code={party.guestCode} size={96} />}
           </>
         )}
       </div>

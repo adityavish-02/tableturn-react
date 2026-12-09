@@ -19,27 +19,30 @@ export function createAppQueryClient() {
 }
 
 function AppStateInner({ children }) {
-  const [tick, setTick] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
   const [guestParty, setGuestParty] = useState(null);
   const queryClient = useQueryClient();
 
   // Keep live minutes ("seated for", "waiting so far") ticking every 20s.
   useEffect(() => {
-    const timer = setInterval(() => setTick((t) => t + 1), 20_000);
+    const timer = setInterval(() => setNow(Date.now()), 20_000);
     return () => clearInterval(timer);
   }, []);
-
-  const now = Date.now();
 
   /** Execute a mutating POST and invalidate affected queries on 2xx. */
   async function post(path, body) {
     const answer = await api.post(path, body);
     if (answer.ok) {
       await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['publicSummary'] }),
         queryClient.invalidateQueries({ queryKey: ['floor'] }),
         queryClient.invalidateQueries({ queryKey: ['table'] }),
         queryClient.invalidateQueries({ queryKey: ['parties'] }),
         queryClient.invalidateQueries({ queryKey: ['party'] }),
+        queryClient.invalidateQueries({ queryKey: ['guest'] }),
+        queryClient.invalidateQueries({ queryKey: ['events'] }),
+        queryClient.invalidateQueries({ queryKey: ['analytics'] }),
+        queryClient.invalidateQueries({ queryKey: ['users'] }),
       ]);
     }
     return answer;
@@ -50,17 +53,22 @@ function AppStateInner({ children }) {
     const answer = await api.patch(path, body);
     if (answer.ok) {
       await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['publicSummary'] }),
         queryClient.invalidateQueries({ queryKey: ['floor'] }),
         queryClient.invalidateQueries({ queryKey: ['table'] }),
         queryClient.invalidateQueries({ queryKey: ['parties'] }),
         queryClient.invalidateQueries({ queryKey: ['party'] }),
+        queryClient.invalidateQueries({ queryKey: ['guest'] }),
+        queryClient.invalidateQueries({ queryKey: ['events'] }),
+        queryClient.invalidateQueries({ queryKey: ['analytics'] }),
         queryClient.invalidateQueries({ queryKey: ['settings'] }),
+        queryClient.invalidateQueries({ queryKey: ['users'] }),
       ]);
     }
     return answer;
   }
 
-  const value = { now, tick, guestParty, setGuestParty, post, patch };
+  const value = { now, tick: now, guestParty, setGuestParty, post, patch };
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
 

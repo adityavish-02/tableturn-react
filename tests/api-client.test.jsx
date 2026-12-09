@@ -10,7 +10,7 @@ describe('Centralized API client & resilience states', () => {
   test('injects Bearer token header when auth token provider is set', async () => {
     let seenAuth = null;
     server.use(
-      http.get('http://localhost:8080/settings', ({ request }) => {
+      http.get('http://localhost:8001/settings', ({ request }) => {
         seenAuth = request.headers.get('authorization');
         return HttpResponse.json({ default_quote_minutes: 40, small_party_upgrade: 'when_nobody_larger_waits', max_covers: 6 });
       }),
@@ -29,7 +29,7 @@ describe('Centralized API client & resilience states', () => {
   test('normalizes network failure into Backend unreachable and recovers on Retry', async () => {
     let fail = true;
     server.use(
-      http.get('http://localhost:8080/branches/Baner/tables', () => {
+      http.get('http://localhost:8001/branches/Baner/tables', () => {
         if (fail) return HttpResponse.error();
         return HttpResponse.json({ branch: 'Baner', free: 1, tables: [{ no: 'T01', seats: 2, section: 'Window', state: 'free' }] });
       }),
@@ -45,7 +45,7 @@ describe('Centralized API client & resilience states', () => {
 
   test('normalizes validation error field names from snake_case to camelCase', async () => {
     server.use(
-      http.post('http://localhost:8080/seatings', () =>
+      http.post('http://localhost:8001/seatings', () =>
         HttpResponse.json(
           {
             type: '/errors/validation',

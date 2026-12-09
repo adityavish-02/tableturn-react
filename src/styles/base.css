@@ -155,3 +155,59 @@ code, pre, .mono { font-family: var(--mono); font-feature-settings: "zero" 1; }
   animation: shimmer 1.2s infinite linear;
 }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+
+/* ── dark mode surface adjustments ─────────────────── */
+[data-theme="dark"] .header { background: rgba(18, 19, 22, .88); }
+[data-theme="dark"] .btn-primary { background: var(--signal); color: #111; }
+[data-theme="dark"] .btn-primary:hover:not(:disabled) { background: #ff8559; }
+[data-theme="dark"] .floor { background: linear-gradient(170deg, #1d1e22 0%, #16171a 100%); box-shadow: var(--sh-3); }
+[data-theme="dark"] .tabletop { background: linear-gradient(180deg, #24272e, #1d1f25); border-color: #3f4450; }
+[data-theme="dark"] .tt-party { background: rgba(18, 19, 22, .9); color: var(--signal-ink); }
+[data-theme="dark"] .ticket-paper { background: #22252b; color: var(--ink); border-color: var(--line-2); }
+
+/* ── toasts & QR ───────────────────────────────────── */
+.toast-stack {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 360px;
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--sh-2);
+  font-size: var(--t-14);
+}
+.toast.is-ok { border-color: var(--go); }
+.toast.is-error { border-color: var(--danger); }
+.toast-close { margin-left: auto; border: 0; background: none; color: var(--ink-3); display: grid; place-items: center; padding: 2px; }
+.guest-qr { display: inline-flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: #fff; color: #16181b; margin-top: 10px; }
+.guest-qr-caption { font-size: 11px; font-weight: 600; }
+
+/* ── status pill & login cards ─────────────────────── */
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  font-size: 12px;
+  font-weight: 600;
+}
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); }
+.live-pill.is-live .live-dot { background: var(--go-bright); }
+.live-pill.is-reconnecting .live-dot { background: var(--signal); }
+.live-pill.is-offline .live-dot { background: var(--danger); }

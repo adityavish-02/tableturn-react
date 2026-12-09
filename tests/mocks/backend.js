@@ -44,6 +44,11 @@ export function createMockBackend() {
     parties: [],
     seatings: [],
     events: [],
+    users: [
+      { id: 1, username: 'meera', display_name: 'Meera', role: 'host', password: 'meera-demo-pass', is_active: true },
+      { id: 2, username: 'joseph', display_name: 'Joseph', role: 'staff', password: 'joseph-demo-pass', is_active: true },
+      { id: 3, username: 'ravi', display_name: 'Ravi', role: 'manager', password: 'ravi-demo-pass', is_active: true },
+    ],
   };
 
   const partyPublic = (id) => `W${String(id).padStart(3, '0')}`;
@@ -107,6 +112,100 @@ export function createMockBackend() {
   }
 
   return {
+    authenticate(authHeader) {
+      if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+      const token = authHeader.slice(7).trim();
+      const match = /^mock-token-([a-z0-9_.-]+)$/.exec(token);
+      if (!match) return null;
+      return state.users.find((u) => u.username === match[1] && u.is_active) || null;
+    },
+
+    login(body) {
+      const uname = (body?.username || '').trim().toLowerCase();
+      const pwd = body?.password || '';
+      const user = state.users.find((u) => u.username === uname && u.is_active && u.password === pwd);
+      if (!user) {
+        return problem(401, '/errors/unauthorized', 'Invalid credentials', 'Invalid username or password.');
+      }
+      const { password: _, ...safeUser } = user;
+      return {
+        status: 200,
+        body: {
+          access_token: `mock-token-${user.username}`,
+          refresh_token: `mock-refresh-${user.username}`,
+          token_type: 'bearer',
+          expires_in: 900,
+          user: safeUser,
+        },
+      };
+    },
+
+    refresh(body) {
+      const match = /^mock-refresh-([a-z0-9_.-]+)$/.exec(body?.refresh_token || '');
+      const user = match ? state.users.find((u) => u.username === match[1] && u.is_active) : null;
+      if (!user) return problem(401, '/errors/unauthorized', 'Invalid token', 'Invalid refresh token.');
+      const { password: _, ...safeUser } = user;
+      return {
+        status: 200,
+        body: {
+          access_token: `mock-token-${user.username}`,
+          refresh_token: `mock-refresh-${user.username}`,
+          token_type: 'bearer',
+          expires_in: 900,
+          user: safeUser,
+        },
+      };
+    },
+
+    listUsers() {
+      return {
+        status: 200,
+        body: { users: state.users.map(({ password: _, ...u }) => u) },
+      };
+    },
+
+    createUser(body) {
+      const uname = (body?.username || '').trim().toLowerCase();
+      if (!uname || state.users.some((u) => u.username === uname)) {
+        return problem(409, '/errors/conflict', 'Username exists', `User '${uname}' already exists`);
+      }
+      const id = state.users.length + 1;
+      const user = {
+        id,
+        username: uname,
+        display_name: body.display_name || uname,
+        role: body.role || 'staff',
+        password: body.password || 'password123',
+        is_active: true,
+      };
+      state.users.push(user);
+      const { password: _, ...safeUser } = user;
+      return { status: 201, body: safeUser };
+    },
+
+    patchUser(userId, body) {
+      const user = state.users.find((u) => u.id === Number(userId));
+      if (!user) return problem(404, '/errors/no-such-user', 'No such user', `User ${userId} not found`);
+      if (body?.display_name !== undefined) user.display_name = body.display_name;
+      if (body?.role !== undefined) user.role = body.role;
+      if (body?.is_active !== undefined) user.is_active = body.is_active;
+      const { password: _, ...safeUser } = user;
+      return { status: 200, body: safeUser };
+    },
+
+    publicSummary() {
+      const free = state.tables.filter((t) => t.currentSeatingId === null).length;
+      return {
+        status: 200,
+        body: {
+          branch: state.branch,
+          total_tables: state.tables.length,
+          free_tables: free,
+          in_use_tables: state.tables.length - free,
+        },
+      };
+    },
+
     getSettings() {
       const maxCovers = Math.max(...state.tables.map((t) => t.seats));
       return {

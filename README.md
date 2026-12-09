@@ -19,11 +19,13 @@
 
 ## Run it
 
+Copy `.env.example` to `.env` (defaults to backend `http://localhost:8001`):
+
 ```bash
-rm -f package-lock.json   # macOS and Linux only
 npm install
-npx vitest run    # the screen tests
-npm run dev       # the app, on http://localhost:5173
+npx vitest run    # unit, integration & accessibility tests
+npm run lint      # ESLint check
+npm run dev       # Vite dev server on http://localhost:5173
 ```
 
 ## Built with

@@ -37,19 +37,20 @@ describe('Phase 3 · Complete Workflows', () => {
   test('guest can look up status by unguessable guest code without logging in', async () => {
     let created;
     await openApp('/guest', {
+      as: 'guest',
       before: async (api) => {
         created = await join(api, 'Apte', 2);
       },
     });
     const user = person();
-    await user.type(screen.getByLabelText('Have a guest code?'), created.guestCode);
+    await user.type(screen.getByLabelText('Enter your party code'), created.guestCode);
     await user.click(screen.getByRole('button', { name: 'Check status' }));
     expect(await screen.findByText('Party W001')).toBeInTheDocument();
     expect(screen.getByText(/Estimated remaining wait:/)).toBeInTheDocument();
   });
 
   test('host can assign a table then confirm seated, and manager can inspect event history & settings', async () => {
-    const app = await openApp('/host/floor', {
+    await openApp('/host/floor', {
       before: (api) => join(api, 'Joshi', 2),
     });
     const user = person();
