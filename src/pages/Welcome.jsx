@@ -1,22 +1,27 @@
 import { Link } from 'react-router-dom';
+import BackendBanner from '../components/BackendBanner.jsx';
 import { Avatar } from '../components/Header.jsx';
 import Icon from '../components/Icon.jsx';
 import TableTop from '../components/TableTop.jsx';
-import { BRANCH } from '../data/restaurant.js';
 import { PERSONAS } from '../data/personas.js';
-import { useGet } from '../state/AppContext.jsx';
-
+import { BRANCH } from '../data/restaurant.js';
+import { useFloor } from '../hooks/useTableTurn.js';
 
 /** The first screen: what TableTurn is, a slice of the real floor, and who you want to be. */
 export default function Welcome() {
-  const answer = useGet(`/branches/${BRANCH.code}/tables`);
-  const tables = answer?.status === 200 ? answer.body.tables : [];
+  const floorQuery = useFloor();
+  const tables = floorQuery.data?.tables ?? [];
   const free = tables.filter((t) => t.state === 'free').length;
   // A slice of the real floor for the hero: some twos, some fours and a six.
   const preview = [...tables.slice(0, 4), ...tables.slice(10, 13), ...tables.slice(18, 19)];
 
   return (
     <div className="welcome">
+      {floorQuery.isError && floorQuery.error?.networkError && (
+        <div style={{ maxWidth: 1248, margin: '16px auto 0', padding: '0 24px' }}>
+          <BackendBanner error={floorQuery.error} onRetry={() => floorQuery.refetch()} />
+        </div>
+      )}
       <section className="hero">
         <div className="hero-copy">
           <p className="eyebrow">{BRANCH.name} · {BRANCH.place}</p>

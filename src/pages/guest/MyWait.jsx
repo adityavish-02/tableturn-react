@@ -1,8 +1,11 @@
+import BackendBanner from '../../components/BackendBanner.jsx';
 import Icon from '../../components/Icon.jsx';
 import Problem from '../../components/Problem.jsx';
+import { SkeletonLines } from '../../components/Skeleton.jsx';
 import { formatTime } from '../../data/format.js';
 import { BRANCH } from '../../data/restaurant.js';
-import { useApp, useGet, usePartyList } from '../../state/AppContext.jsx';
+import { useParties, useParty } from '../../hooks/useTableTurn.js';
+import { useApp } from '../../state/AppContext.jsx';
 
 /** The party card: the wait quoted at the stand, and once seated the wait they actually had. */
 function WaitCard({ party, now }) {
@@ -54,8 +57,17 @@ function WaitCard({ party, now }) {
 
 function PartyPicker() {
   const { setGuestParty } = useApp();
-  const parties = usePartyList();
-  if (!parties) return null;
+  const partiesQuery = useParties();
+  if (partiesQuery.isLoading) return <SkeletonLines rows={4} label="Loading parties" />;
+  if (partiesQuery.isError) {
+    return (
+      <>
+        <BackendBanner error={partiesQuery.error} onRetry={() => partiesQuery.refetch()} />
+        {!partiesQuery.error?.networkError && <Problem answer={partiesQuery.error} />}
+      </>
+    );
+  }
+  const parties = partiesQuery.data?.parties ?? [];
   if (parties.length === 0) {
     return (
       <div className="empty">
@@ -98,8 +110,18 @@ export default function MyWait() {
 }
 
 function Party({ id, now }) {
-  const answer = useGet(`/parties/${id}`);
-  if (!answer) return null;
-  if (answer.status !== 200) return <Problem answer={answer} facts={{ partyId: id }} />;
-  return <WaitCard party={answer.body} now={now} />;
+  const partyQuery = useParty(id);
+  if (partyQuery.isLoading) return <SkeletonLines rows={4} label="Loading your wait" />;
+  if (partyQuery.isError) {
+    return (
+      <Problem answer={partyQuery.error} facts={{ partyId: id }}>
+        {partyQuery.error?.networkError && (
+          <button type="button" className="btn btn-soft problem-action" onClick={() => partyQuery.refetch()}>
+            Retry
+          </button>
+        )}
+      </Problem>
+    );
+  }
+  return <WaitCard party={partyQuery.data} now={now} />;
 }

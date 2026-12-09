@@ -1,26 +1,27 @@
 import { useState } from 'react';
+import BackendBanner from '../../components/BackendBanner.jsx';
 import Icon from '../../components/Icon.jsx';
 import PartyNotebook from '../../components/PartyNotebook.jsx';
+import Problem from '../../components/Problem.jsx';
+import { SkeletonLines } from '../../components/Skeleton.jsx';
 import { formatTime } from '../../data/format.js';
 import { BRANCH } from '../../data/restaurant.js';
-import { usePartyRecords } from '../../state/AppContext.jsx';
+import { useParties } from '../../hooks/useTableTurn.js';
 
 const average = (xs) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null);
 
 /**
- * Ravi's board: every party of the evening, each read with GET /parties/{partyId}. The tiles are worked
- * out from those answers: how honest the quotes were and how long tables turned. A row opens the
- * party's record, which nobody can wipe.
+ * Ravi's board: every party of the evening from GET /parties.
  */
 export default function Board() {
   const [openParty, setOpenParty] = useState(null);
-  const records = usePartyRecords();
+  const partiesQuery = useParties();
+  const records = partiesQuery.data?.parties ?? null;
   const parties = records ?? [];
 
   const seatedOnce = parties.filter((p) => p.waitedMinutes != null);
   const gap = average(seatedOnce.map((p) => p.waitedMinutes - p.quotedMinutes));
-  // each party's cleared event carries the turn its table earned
-  const turns = parties.flatMap((p) => p.events.filter((e) => e.kind === 'cleared').map((e) => e.turnMinutes));
+  const turns = parties.flatMap((p) => (p.events ?? []).filter((e) => e.kind === 'cleared').map((e) => e.turnMinutes));
   const meanTurn = average(turns);
 
   return (
@@ -32,6 +33,10 @@ export default function Board() {
         </div>
       </div>
 
+      {partiesQuery.isError && partiesQuery.error?.networkError && (
+        <BackendBanner error={partiesQuery.error} onRetry={() => partiesQuery.refetch()} />
+      )}
+
       <div className="stats" style={{ '--stat-cols': 4 }}>
         <div className="stat"><span className="stat-label">Parties tonight</span><strong className="stat-value">{parties.length}</strong><span className="stat-note">{parties.filter((p) => p.state === 'waiting').length} still waiting</span></div>
         <div className="stat"><span className="stat-label">Seated now</span><strong className="stat-value">{parties.filter((p) => p.state === 'seated').length}</strong><span className="stat-note">at a table</span></div>
@@ -42,7 +47,15 @@ export default function Board() {
       </div>
 
       <h2 className="section-title">Every party</h2>
-      {!records ? null : parties.length === 0 ? (
+      {partiesQuery.isLoading ? (
+        <SkeletonLines rows={4} label="Loading parties" />
+      ) : partiesQuery.isError ? (
+        !partiesQuery.error?.networkError && (
+          <Problem answer={partiesQuery.error}>
+            <button type="button" className="btn btn-soft problem-action" onClick={() => partiesQuery.refetch()}>Retry</button>
+          </Problem>
+        )
+      ) : parties.length === 0 ? (
         <div className="empty">
           <Icon name="book" size={28} />
           <p className="empty-title">Nobody has joined the list yet</p>

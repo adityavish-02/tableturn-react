@@ -1,13 +1,16 @@
 import { useState } from 'react';
+import BackendBanner from '../../components/BackendBanner.jsx';
 import HandTicket from '../../components/HandTicket.jsx';
 import Icon from '../../components/Icon.jsx';
 import PartyNotebook from '../../components/PartyNotebook.jsx';
 import Problem from '../../components/Problem.jsx';
 import SectionTabs from '../../components/SectionTabs.jsx';
+import { SkeletonLines } from '../../components/Skeleton.jsx';
 import { formatTime } from '../../data/format.js';
 import { fieldWords } from '../../data/messages.js';
 import { BRANCH } from '../../data/restaurant.js';
-import { useApp, usePartyRecords } from '../../state/AppContext.jsx';
+import { useParties, useSettings } from '../../hooks/useTableTurn.js';
+import { useApp } from '../../state/AppContext.jsx';
 
 /** The answer to "join the list": the party's number and place, or why not. */
 function JoinResult({ answer, sent, queue, onOpen, onNext }) {
@@ -27,8 +30,7 @@ function JoinResult({ answer, sent, queue, onOpen, onNext }) {
 }
 
 /**
- * Meera's waitlist: POST /waitlist adds a party and quotes its wait; each party on the list is read
- * with GET /parties/{partyId}.
+ * Meera's waitlist: POST /waitlist adds a party and quotes its wait; parties are read from GET /parties.
  */
 export default function Waitlist() {
   const { post, now } = useApp();
@@ -36,25 +38,33 @@ export default function Waitlist() {
   const [covers, setCovers] = useState(2);
   const [phone, setPhone] = useState('');
   const [answer, setAnswer] = useState(null);
-  // what the form sent, so a refusal can say what to fix in each box
   const [sent, setSent] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
   const [openParty, setOpenParty] = useState(null);
 
-  const records = usePartyRecords();
+  const partiesQuery = useParties();
+  const settingsQuery = useSettings();
+  const maxCovers = settingsQuery.data?.maxCovers ?? 6;
+  const records = partiesQuery.data?.parties ?? null;
   const parties = records ?? [];
   const waiting = parties.filter((p) => p.state === 'waiting').sort((a, b) => a.position - b.position || a.partyId.localeCompare(b.partyId));
   const done = parties.filter((p) => p.state !== 'waiting');
-  const fieldErrors = fieldWords(answer, sent);
-  const handing = answer?.status === 201;   // a number was given: hand it over first
+  const fieldErrors = fieldWords(answer, sent, maxCovers);
+  const handing = answer?.status === 201;
 
   async function join(e) {
     e.preventDefault();
     const body = { name, covers: Number(covers) };
     if (phone.trim()) body.phone = phone.trim();
-    const result = await post('/waitlist', body);
-    setSent(body);
-    setAnswer(result);
-    if (result.status === 201) { setName(''); setPhone(''); }
+    setSubmitting(true);
+    try {
+      const result = await post('/waitlist', body);
+      setSent(body);
+      setAnswer(result);
+      if (result.status === 201) { setName(''); setPhone(''); }
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -67,40 +77,43 @@ export default function Waitlist() {
         <SectionTabs personaId="host" />
       </div>
 
+      {partiesQuery.isError && partiesQuery.error?.networkError && (
+        <BackendBanner error={partiesQuery.error} onRetry={() => partiesQuery.refetch()} />
+      )}
+
       <div className="split">
         <form className={`card form${handing ? ' is-locked' : ''}`} onSubmit={join} noValidate>
-          <fieldset className="form-fields" disabled={handing}>
+          <fieldset className="form-fields" disabled={handing || submitting}>
             <div className="field">
               <label className="field-label" htmlFor="party-name"><span className="step-no">1</span> Name</label>
-            <div className={`input-wrap${fieldErrors.name ? ' has-error' : ''}`}>
-              <input id="party-name" className="input" value={name} placeholder="Kulkarni" autoComplete="off"
-                onChange={(e) => { setName(e.target.value); setAnswer(null); }} aria-invalid={Boolean(fieldErrors.name)} />
-            </div>
-            <p className={fieldErrors.name ? 'field-error' : 'field-help'}>{fieldErrors.name ?? 'One name for the party, as you would call it out.'}</p>
+              <div className={`input-wrap${fieldErrors.name ? ' has-error' : ''}`}>
+                <input id="party-name" className="input" value={name} placeholder="Kulkarni" autoComplete="off"
+                  onChange={(e) => { setName(e.target.value); setAnswer(null); }} aria-invalid={Boolean(fieldErrors.name)} />
+              </div>
+              <p className={fieldErrors.name ? 'field-error' : 'field-help'}>{fieldErrors.name ?? 'One name for the party, as you would call it out.'}</p>
             </div>
             <div className="field">
-
               <label className="field-label" htmlFor="party-covers"><span className="step-no">2</span> Covers</label>
-            <div className="stepper">
-              <button type="button" className="btn btn-key" onClick={() => { setCovers((c) => Math.max(0, Number(c) - 1)); setAnswer(null); }} aria-label="One fewer">−</button>
-              <div className={`input-wrap stepper-value${fieldErrors.covers ? ' has-error' : ''}`}>
-                <input id="party-covers" className="input mono" type="number" value={covers}
-                  onChange={(e) => { setCovers(e.target.value); setAnswer(null); }} aria-invalid={Boolean(fieldErrors.covers)} />
+              <div className="stepper">
+                <button type="button" className="btn btn-key" onClick={() => { setCovers((c) => Math.max(0, Number(c) - 1)); setAnswer(null); }} aria-label="One fewer">−</button>
+                <div className={`input-wrap stepper-value${fieldErrors.covers ? ' has-error' : ''}`}>
+                  <input id="party-covers" className="input mono" type="number" value={covers}
+                    onChange={(e) => { setCovers(e.target.value); setAnswer(null); }} aria-invalid={Boolean(fieldErrors.covers)} />
+                </div>
+                <button type="button" className="btn btn-key" onClick={() => { setCovers((c) => Number(c) + 1); setAnswer(null); }} aria-label="One more">+</button>
               </div>
-              <button type="button" className="btn btn-key" onClick={() => { setCovers((c) => Number(c) + 1); setAnswer(null); }} aria-label="One more">+</button>
-            </div>
-            <p className={fieldErrors.covers ? 'field-error' : 'field-help'}>{fieldErrors.covers ?? 'How many people. The largest table seats six.'}</p>
+              <p className={fieldErrors.covers ? 'field-error' : 'field-help'}>{fieldErrors.covers ?? `How many people. The largest table seats ${maxCovers === 6 ? 'six' : maxCovers}.`}</p>
             </div>
             <div className="field">
               <label className="field-label" htmlFor="party-phone"><span className="step-no">3</span> Phone <span className="muted">(optional)</span></label>
-            <div className={`input-wrap${fieldErrors.phone ? ' has-error' : ''}`}>
-              <input id="party-phone" className="input mono" value={phone} placeholder="+919876543210"
-                onChange={(e) => { setPhone(e.target.value); setAnswer(null); }} aria-invalid={Boolean(fieldErrors.phone)} />
-            </div>
-            <p className={fieldErrors.phone ? 'field-error' : 'field-help'}>{fieldErrors.phone ?? 'Kept for calling them back. It never appears in the party’s record.'}</p>
+              <div className={`input-wrap${fieldErrors.phone ? ' has-error' : ''}`}>
+                <input id="party-phone" className="input mono" value={phone} placeholder="+919876543210"
+                  onChange={(e) => { setPhone(e.target.value); setAnswer(null); }} aria-invalid={Boolean(fieldErrors.phone)} />
+              </div>
+              <p className={fieldErrors.phone ? 'field-error' : 'field-help'}>{fieldErrors.phone ?? 'Kept for calling them back. It never appears in the party’s record.'}</p>
             </div>
             <button type="submit" className="btn btn-primary btn-lg btn-block">
-              Add to the list <Icon name="plus" size={18} />
+              {submitting ? 'Adding…' : 'Add to the list'} <Icon name="plus" size={18} />
             </button>
           </fieldset>
         </form>
@@ -112,7 +125,15 @@ export default function Waitlist() {
 
       <section className="list-section" aria-labelledby="waiting-title">
         <h2 id="waiting-title" className="section-title">On the list now <span className="section-count">{waiting.length}</span></h2>
-        {!records ? null : waiting.length === 0 ? (
+        {partiesQuery.isLoading ? (
+          <SkeletonLines rows={3} label="Loading waitlist" />
+        ) : partiesQuery.isError ? (
+          !partiesQuery.error?.networkError && (
+            <Problem answer={partiesQuery.error}>
+              <button type="button" className="btn btn-soft problem-action" onClick={() => partiesQuery.refetch()}>Retry</button>
+            </Problem>
+          )
+        ) : waiting.length === 0 ? (
           <div className="empty">
             <Icon name="list" size={28} />
             <p className="empty-title">Nobody is waiting</p>

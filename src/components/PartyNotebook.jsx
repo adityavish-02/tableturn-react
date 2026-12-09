@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { formatDay, formatTime, formatWhen } from '../data/format.js';
+import { useParty } from '../hooks/useTableTurn.js';
 import Icon from './Icon.jsx';
 import Problem from './Problem.jsx';
 import ScrollThumb from './ScrollThumb.jsx';
-import { formatDay, formatTime, formatWhen } from '../data/format.js';
-import { useGet } from '../state/AppContext.jsx';
+import { SkeletonLines } from './Skeleton.jsx';
 
 /** What each kind of event line says. Events carry ids and facts, never the guest's phone. */
 function eventText(event) {
@@ -17,7 +18,6 @@ function eventText(event) {
   }
 }
 
-/** The rubber stamp on the page: the party's state now. */
 const STAMPS = {
   waiting: { text: 'Waiting', tone: 'muted' },
   seated: { text: 'Seated', tone: 'holding' },
@@ -26,16 +26,14 @@ const STAMPS = {
 };
 
 /**
- * One party's record (GET /parties/{partyId}), opened like a notebook over the page you are on. The
- * address bar does not change: close it (×, Esc, or a click outside) and you are where you were.
+ * One party's record (GET /parties/{partyId}), opened like a notebook over the page you are on.
  */
 export default function PartyNotebook({ id, onClose }) {
-  const answer = useGet(`/parties/${id}`);
+  const partyQuery = useParty(id);
   const [closing, setClosing] = useState(false);
   const closeRef = useRef(null);
   const pageRef = useRef(null);
-  const party = answer?.status === 200 ? answer.body : null;
-  // the turn: the record's cleared line
+  const party = partyQuery.data ?? null;
   const turn = party?.events.find((e) => e.kind === 'cleared')?.turnMinutes ?? null;
 
   function close() {
@@ -87,10 +85,11 @@ export default function PartyNotebook({ id, onClose }) {
             </button>
           </header>
 
-          {answer && !party && (
+          {partyQuery.isLoading && <SkeletonLines rows={5} label={`Loading ${id}`} />}
+          {partyQuery.isError && (
             <div className="nb-blank">
               <p className="nb-hand">No page for “{id}” in this book.</p>
-              <Problem answer={answer} facts={{ partyId: id }} compact />
+              <Problem answer={partyQuery.error} facts={{ partyId: id }} compact />
               <p className="nb-help">Party ids look like <span className="mono">W001</span>. A party that was refused never gets a page, because nothing happened to it.</p>
             </div>
           )}
