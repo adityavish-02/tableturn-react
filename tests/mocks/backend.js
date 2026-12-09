@@ -58,29 +58,32 @@ export function createMockBackend() {
       return { no: t.no, seats: t.seats, section: t.section, state: 'free' };
     }
     const s = state.seatings.find((x) => x.id === t.currentSeatingId);
-    const out = {
+    const base = {
       no: t.no,
       seats: t.seats,
       section: t.section,
-      state: s.leftAt === null ? 'seated' : 'uncleared',
       party_id: partyPublic(s.partyId),
       seating_id: seatingPublic(s.id),
     };
-    if (s.leftAt === null) {
-      out.seated_minutes = minutesBetween(s.seatedAt, new Date());
+    if (s.seatedAt === null) {
+      return { ...base, state: 'assigned' };
     }
-    return out;
+    if (s.leftAt === null) {
+      return { ...base, state: 'seated', seated_minutes: minutesBetween(s.seatedAt, new Date()) };
+    }
+    return { ...base, state: 'uncleared' };
   }
 
   function buildPartyOut(p) {
     const latestSeating = [...state.seatings].reverse().find((s) => s.partyId === p.id);
     const events = state.events
       .filter((e) => e.partyId === p.id)
-      .map((e) => ({ at: isoZ(e.at), kind: e.kind, ...e.data }));
+      .map((e) => ({ at: isoZ(e.at), kind: e.kind, actor: e.actor, ...e.data }));
     const waiting = state.parties.filter((x) => x.state === 'waiting');
     const qPos = p.state === 'waiting' ? waiting.findIndex((x) => x.id === p.id) + 1 : undefined;
     const out = {
       party_id: partyPublic(p.id),
+      guest_code: p.guestCode,
       name: p.name,
       covers: p.covers,
       state: p.state,
@@ -90,9 +93,16 @@ export function createMockBackend() {
       quoted_at: isoZ(p.quotedAt),
       events,
     };
-    if (qPos !== undefined) out.queue_position = qPos;
+    if (p.notes) out.notes = p.notes;
+    if (qPos !== undefined) {
+      out.queue_position = qPos;
+      out.estimated_wait_minutes = qPos <= 1 ? Math.min(p.quotedMinutes, 15) : p.quotedMinutes;
+    }
     if (p.waitedMinutes !== null) out.waited_minutes = p.waitedMinutes;
-    if (latestSeating) out.table = latestSeating.tableNo;
+    if (latestSeating) {
+      out.table = latestSeating.tableNo;
+      out.seating_id = seatingPublic(latestSeating.id);
+    }
     return out;
   }
 
@@ -109,6 +119,24 @@ export function createMockBackend() {
       };
     },
 
+    patchSettings(body) {
+      const fieldErrors = [];
+      if (body?.default_quote_minutes !== undefined) {
+        if (!Number.isInteger(body.default_quote_minutes) || body.default_quote_minutes < 1 || body.default_quote_minutes > 240) {
+          fieldErrors.push({ field: 'default_quote_minutes', message: 'Must be between 1 and 240' });
+        }
+      }
+      if (body?.small_party_upgrade !== undefined && !['never', 'when_nobody_larger_waits', 'always'].includes(body.small_party_upgrade)) {
+        fieldErrors.push({ field: 'small_party_upgrade', message: 'Invalid policy' });
+      }
+      if (fieldErrors.length) {
+        return problem(422, '/errors/validation', 'The request body is not valid', `${fieldErrors.length} field(s) failed validation`, { field_errors: fieldErrors });
+      }
+      if (body?.default_quote_minutes !== undefined) state.defaultQuoteMinutes = body.default_quote_minutes;
+      if (body?.small_party_upgrade !== undefined) state.smallPartyUpgrade = body.small_party_upgrade;
+      return this.getSettings();
+    },
+
     listTables(branch, query) {
       if (branch !== state.branch) {
         return problem(404, '/errors/no-such-branch', 'No such branch', `There is no branch '${branch}'`);
@@ -119,8 +147,8 @@ export function createMockBackend() {
       if (section && !['Window', 'Garden', 'Indoor'].includes(section)) {
         fieldErrors.push({ field: 'section', message: "Input should be 'Window', 'Garden' or 'Indoor'" });
       }
-      if (tableState && !['free', 'seated', 'uncleared'].includes(tableState)) {
-        fieldErrors.push({ field: 'state', message: "Input should be 'free', 'seated' or 'uncleared'" });
+      if (tableState && !['free', 'assigned', 'seated', 'uncleared'].includes(tableState)) {
+        fieldErrors.push({ field: 'state', message: "Input should be 'free', 'assigned', 'seated' or 'uncleared'" });
       }
       if (fieldErrors.length) {
         return problem(400, '/errors/validation', 'Invalid filter value', `${fieldErrors.length} field(s) failed validation`, { field_errors: fieldErrors });
@@ -147,6 +175,7 @@ export function createMockBackend() {
       const name = body?.name;
       const covers = body?.covers;
       const phone = body?.phone;
+      const notes = body?.notes;
       if (typeof name !== 'string' || name.trim().length === 0 || name.length > 60) {
         fieldErrors.push({ field: 'name', message: 'Invalid party name' });
       }
@@ -155,6 +184,9 @@ export function createMockBackend() {
       }
       if (phone !== undefined && phone !== null && (typeof phone !== 'string' || !/^\+[1-9]\d{7,14}$/.test(phone))) {
         fieldErrors.push({ field: 'phone', message: 'Invalid E.164 phone number' });
+      }
+      if (notes !== undefined && notes !== null && (typeof notes !== 'string' || notes.length > 200)) {
+        fieldErrors.push({ field: 'notes', message: 'Notes must be 200 chars or fewer' });
       }
       if (fieldErrors.length) {
         return problem(422, '/errors/validation', 'The request body is not valid', `${fieldErrors.length} field(s) failed validation`, { field_errors: fieldErrors });
@@ -165,12 +197,16 @@ export function createMockBackend() {
       }
       const now = new Date();
       const id = state.parties.length + 1;
-      const waitingCount = state.parties.filter((p) => p.state === 'waiting').length;
+      const waitingCount = state.parties.filter((p) => p.state === 'waiting' || p.state === 'assigned').length;
+      const guestCode = `GC${String(id).padStart(6, '0')}`;
+      const cleanNotes = typeof notes === 'string' && notes.trim() ? notes.trim() : null;
       const party = {
         id,
+        guestCode,
         name: name.trim(),
         covers,
         phone: phone ?? null,
+        notes: cleanNotes,
         state: 'waiting',
         joinedAt: now,
         position: waitingCount + 1,
@@ -180,21 +216,24 @@ export function createMockBackend() {
       };
       state.parties.push(party);
       state.events.push(
-        { partyId: id, seatingId: null, kind: 'joined', at: now, data: { covers } },
-        { partyId: id, seatingId: null, kind: 'quoted', at: now, data: { quoted_minutes: party.quotedMinutes } },
+        { id: state.events.length + 1, partyId: id, seatingId: null, kind: 'joined', actor: 'host', at: now, data: { covers } },
+        { id: state.events.length + 2, partyId: id, seatingId: null, kind: 'quoted', actor: 'host', at: now, data: { quoted_minutes: party.quotedMinutes } },
       );
+      const out = {
+        party_id: partyPublic(id),
+        guest_code: guestCode,
+        name: party.name,
+        covers: party.covers,
+        position: party.position,
+        joined_at: isoZ(party.joinedAt),
+        quoted_minutes: party.quotedMinutes,
+        quoted_at: isoZ(party.quotedAt),
+      };
+      if (cleanNotes) out.notes = cleanNotes;
       return {
         status: 201,
         headers: { Location: `/parties/${partyPublic(id)}` },
-        body: {
-          party_id: partyPublic(id),
-          name: party.name,
-          covers: party.covers,
-          position: party.position,
-          joined_at: isoZ(party.joinedAt),
-          quoted_minutes: party.quotedMinutes,
-          quoted_at: isoZ(party.quotedAt),
-        },
+        body: out,
       };
     },
 
@@ -216,53 +255,147 @@ export function createMockBackend() {
       return { status: 200, body: buildPartyOut(p) };
     },
 
-    seatParty(body) {
+    getPartyByCode(code) {
+      const clean = (code || '').trim().toUpperCase();
+      const p = state.parties.find((x) => x.guestCode === clean);
+      if (!p) {
+        return problem(404, '/errors/no-such-party', 'No such party', `No party found for code '${clean}'`);
+      }
+      return { status: 200, body: buildPartyOut(p) };
+    },
+
+    editParty(publicId, body) {
+      const id = parseId('W', publicId);
+      const p = id ? state.parties.find((x) => x.id === id) : null;
+      if (!p) return problem(404, '/errors/no-such-party', 'No such party', `There is no party '${publicId}'`);
+      if (p.state !== 'waiting') return problem(409, '/errors/invalid-transition', 'Cannot edit', `Cannot edit ${publicId} in state ${p.state}`);
+      const fields = [];
+      if (body?.name !== undefined && body.name.trim() !== p.name) {
+        if (!body.name.trim()) return problem(422, '/errors/validation', 'Invalid', 'Name required', { field_errors: [{ field: 'name', message: 'Blank' }] });
+        p.name = body.name.trim();
+        fields.push('name');
+      }
+      if (body?.covers !== undefined && body.covers !== p.covers) {
+        if (body.covers > 6) return problem(400, '/errors/party-too-big', 'Party too big', 'Too big', { max_covers: 6 });
+        p.covers = body.covers;
+        fields.push('covers');
+      }
+      if (body?.notes !== undefined && body.notes !== p.notes) {
+        p.notes = body.notes.trim() || null;
+        fields.push('notes');
+      }
+      if (fields.length) {
+        state.events.push({ id: state.events.length + 1, partyId: p.id, seatingId: null, kind: 'edited', actor: 'host', at: new Date(), data: { fields } });
+      }
+      return { status: 200, body: buildPartyOut(p) };
+    },
+
+    removeParty(publicId, kind) {
+      const id = parseId('W', publicId);
+      const p = id ? state.parties.find((x) => x.id === id) : null;
+      if (!p) return problem(404, '/errors/no-such-party', 'No such party', `There is no party '${publicId}'`);
+      if (p.state !== 'waiting' && p.state !== 'assigned') {
+        return problem(409, '/errors/invalid-transition', 'Invalid transition', `Cannot mark ${publicId} ${kind} in state ${p.state}`);
+      }
+      const now = new Date();
+      if (p.state === 'assigned') {
+        const s = state.seatings.find((x) => x.partyId === p.id && x.seatedAt === null && x.clearedAt === null);
+        if (s) {
+          s.clearedAt = now;
+          const t = state.tables.find((x) => x.no === s.tableNo);
+          if (t && t.currentSeatingId === s.id) t.currentSeatingId = null;
+        }
+      }
+      p.state = kind === 'cancel' ? 'cancelled' : 'no_show';
+      state.events.push({ id: state.events.length + 1, partyId: p.id, seatingId: null, kind: p.state, actor: 'host', at: now, data: {} });
+      return { status: 200, body: buildPartyOut(p) };
+    },
+
+    _checkCanTakeTable(body) {
       const partyIdStr = body?.party_id;
       const tableNo = body?.table;
       const pid = parseId('W', partyIdStr);
       const party = pid ? state.parties.find((x) => x.id === pid) : null;
       if (!party) {
-        return problem(404, '/errors/no-such-party', 'No such party', `There is no party '${partyIdStr}' on the ${state.branch} list`);
+        return { error: problem(404, '/errors/no-such-party', 'No such party', `There is no party '${partyIdStr}' on the ${state.branch} list`) };
       }
       const table = state.tables.find((t) => t.no === tableNo);
       if (!table) {
-        return problem(404, '/errors/no-such-table', 'No such table', `There is no table '${tableNo}' in branch ${state.branch}`);
+        return { error: problem(404, '/errors/no-such-table', 'No such table', `There is no table '${tableNo}' in branch ${state.branch}`) };
       }
       if (party.state !== 'waiting') {
-        return problem(409, '/errors/already-seated', 'The party is already at a table', `${partyIdStr} is already seated`);
+        return { error: problem(409, '/errors/already-seated', 'The party is already at a table', `${partyIdStr} is already seated`) };
       }
       if (table.currentSeatingId !== null) {
-        return problem(409, '/errors/table-not-cleared', 'The table has not been cleared', `${table.no} has not been cleared`);
+        return { error: problem(409, '/errors/table-not-cleared', 'The table has not been cleared', `${table.no} has not been cleared`) };
       }
       if (table.seats < party.covers) {
-        return problem(409, '/errors/table-too-small', 'The table is too small for the party', `${table.no} seats ${table.seats}`);
+        return { error: problem(409, '/errors/table-too-small', 'The table is too small for the party', `${table.no} seats ${table.seats}`) };
       }
       if (table.seats > party.covers && state.smallPartyUpgrade !== 'always') {
         if (state.smallPartyUpgrade === 'never') {
-          return problem(409, '/errors/overtaking', 'A larger party waiting must be seated first', 'Never upgrades');
+          return { error: problem(409, '/errors/overtaking', 'A larger party waiting must be seated first', 'Never upgrades') };
         }
         const larger = state.parties.find(
           (p) => p.state === 'waiting' && p.id !== party.id && p.covers > party.covers && p.covers <= table.seats,
         );
         if (larger) {
-          return problem(409, '/errors/overtaking', 'A larger party waiting must be seated first', `${partyPublic(larger.id)} fits ${table.no}`, {
-            must_seat_first: partyPublic(larger.id),
-          });
+          return {
+            error: problem(409, '/errors/overtaking', 'A larger party waiting must be seated first', `${partyPublic(larger.id)} fits ${table.no}`, {
+              must_seat_first: partyPublic(larger.id),
+            }),
+          };
         }
       }
+      return { party, table };
+    },
 
+    assignParty(body) {
+      const check = this._checkCanTakeTable(body);
+      if (check.error) return check.error;
+      const { party, table } = check;
+      const now = new Date();
+      const sid = state.seatings.length + 1;
+      state.seatings.push({ id: sid, partyId: party.id, tableNo: table.no, assignedAt: now, seatedAt: null, leftAt: null, clearedAt: null, turnMinutes: null });
+      table.currentSeatingId = sid;
+      party.state = 'assigned';
+      state.events.push({ id: state.events.length + 1, partyId: party.id, seatingId: sid, kind: 'assigned', actor: 'host', at: now, data: { table: table.no } });
+      return { status: 201, body: { seating_id: seatingPublic(sid), party_id: partyPublic(party.id), table: table.no, assigned_at: isoZ(now) } };
+    },
+
+    confirmSeat(seatingIdStr) {
+      const sid = parseId('S', seatingIdStr);
+      const seating = sid ? state.seatings.find((x) => x.id === sid) : null;
+      if (!seating) return problem(404, '/errors/no-such-seating', 'No such seating', `There is no seating '${seatingIdStr}'`);
+      if (seating.seatedAt !== null) return problem(409, '/errors/already-seated', 'Already seated', `${seatingIdStr} already seated`);
+      const party = state.parties.find((p) => p.id === seating.partyId);
+      const now = new Date();
+      const waited = minutesBetween(party.joinedAt, now);
+      seating.seatedAt = now;
+      party.state = 'seated';
+      party.waitedMinutes = waited;
+      state.events.push({ id: state.events.length + 1, partyId: party.id, seatingId: sid, kind: 'seated', actor: 'staff', at: now, data: { table: seating.tableNo, waited_minutes: waited } });
+      return { status: 200, body: { seating_id: seatingPublic(sid), party_id: partyPublic(party.id), table: seating.tableNo, seated_at: isoZ(now), waited_minutes: waited } };
+    },
+
+    seatParty(body) {
+      const check = this._checkCanTakeTable(body);
+      if (check.error) return check.error;
+      const { party, table } = check;
       const now = new Date();
       const sid = state.seatings.length + 1;
       const waited = minutesBetween(party.joinedAt, now);
-      const seating = { id: sid, partyId: party.id, tableNo: table.no, seatedAt: now, leftAt: null, clearedAt: null, turnMinutes: null };
+      const seating = { id: sid, partyId: party.id, tableNo: table.no, assignedAt: now, seatedAt: now, leftAt: null, clearedAt: null, turnMinutes: null };
       state.seatings.push(seating);
       table.currentSeatingId = sid;
       party.state = 'seated';
       party.waitedMinutes = waited;
       state.events.push({
+        id: state.events.length + 1,
         partyId: party.id,
         seatingId: sid,
         kind: 'seated',
+        actor: 'host',
         at: now,
         data: { table: table.no, waited_minutes: waited },
       });
@@ -284,13 +417,16 @@ export function createMockBackend() {
       if (!seating) {
         return problem(404, '/errors/no-such-seating', 'No such seating', `There is no seating '${seatingIdStr}'`);
       }
+      if (seating.seatedAt === null) {
+        return problem(409, '/errors/not-seated-yet', 'The party has not been seated yet', `${seatingIdStr} has not been seated yet`);
+      }
       if (seating.leftAt !== null) {
         return problem(409, '/errors/already-left', 'The party has already left', `${seatingIdStr} already left`);
       }
       const now = new Date();
       seating.leftAt = now;
       state.parties.find((p) => p.id === seating.partyId).state = 'left';
-      state.events.push({ partyId: seating.partyId, seatingId: sid, kind: 'left', at: now, data: {} });
+      state.events.push({ id: state.events.length + 1, partyId: seating.partyId, seatingId: sid, kind: 'left', actor: 'staff', at: now, data: {} });
       return { status: 200, body: { seating_id: seatingPublic(sid), left_at: isoZ(now) } };
     },
 
@@ -314,8 +450,61 @@ export function createMockBackend() {
       table.currentSeatingId = null;
       table.clearedAt = now;
       state.parties.find((p) => p.id === seating.partyId).state = 'cleared';
-      state.events.push({ partyId: seating.partyId, seatingId: sid, kind: 'cleared', at: now, data: { turn_minutes: turn } });
+      state.events.push({ id: state.events.length + 1, partyId: seating.partyId, seatingId: sid, kind: 'cleared', actor: 'staff', at: now, data: { turn_minutes: turn } });
       return { status: 200, body: { seating_id: seatingPublic(sid), table: table.no, turn_minutes: turn, cleared_at: isoZ(now) } };
+    },
+
+    listEvents(query) {
+      const kind = query.get('kind');
+      const limit = Number(query.get('limit') || 50);
+      const offset = Number(query.get('offset') || 0);
+      let list = [...state.events].reverse();
+      if (kind) list = list.filter((e) => e.kind === kind);
+      const page = list.slice(offset, offset + limit).map((e) => {
+        const p = state.parties.find((x) => x.id === e.partyId);
+        return {
+          id: e.id,
+          at: isoZ(e.at),
+          kind: e.kind,
+          actor: e.actor,
+          party_id: partyPublic(e.partyId),
+          party_name: p?.name || '',
+          seating_id: e.seatingId ? seatingPublic(e.seatingId) : undefined,
+          table: e.data?.table,
+          details: e.data || {},
+        };
+      });
+      return { status: 200, body: { events: page, total: list.length, limit, offset } };
+    },
+
+    analyticsSummary() {
+      const waits = state.parties.filter((p) => p.waitedMinutes !== null).map((p) => p.waitedMinutes);
+      const turns = state.seatings.filter((s) => s.turnMinutes !== null).map((s) => s.turnMinutes);
+      const occupied = state.tables.filter((t) => t.currentSeatingId !== null).length;
+      return {
+        status: 200,
+        body: {
+          parties_total: state.parties.length,
+          waiting_count: state.parties.filter((p) => p.state === 'waiting').length,
+          assigned_count: state.parties.filter((p) => p.state === 'assigned').length,
+          seated_count: state.parties.filter((p) => p.state === 'seated').length,
+          parties_served: state.parties.filter((p) => ['seated', 'left', 'cleared'].includes(p.state)).length,
+          cleared_count: state.parties.filter((p) => p.state === 'cleared').length,
+          no_show_count: state.parties.filter((p) => p.state === 'no_show').length,
+          cancelled_count: state.parties.filter((p) => p.state === 'cancelled').length,
+          no_show_rate_pct: 0,
+          avg_wait_minutes: waits.length ? Math.round(waits.reduce((a, b) => a + b, 0) / waits.length) : null,
+          avg_quote_delta_minutes: null,
+          longest_current_wait_minutes: null,
+          avg_turn_minutes: turns.length ? Math.round(turns.reduce((a, b) => a + b, 0) / turns.length) : null,
+          occupied_tables: occupied,
+          total_tables: state.tables.length,
+          occupancy_pct: Math.round((occupied / state.tables.length) * 1000) / 10,
+          seated_covers: state.parties.filter((p) => p.state === 'seated').reduce((a, b) => a + b.covers, 0),
+          total_seats: state.tables.reduce((a, b) => a + b.seats, 0),
+          busiest_hours: [],
+        },
+      };
     },
   };
 }

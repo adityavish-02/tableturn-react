@@ -1,15 +1,17 @@
 /**
- * One table on the floor, seen from above: the tabletop with its chairs (two, four or six), the
- * table's number tag, and its state: free (green dot), seated (warm, with the minutes the party has
- * sat) or uncleared (greyed, plates left behind). The state comes from the backend's answer; it is
- * never decided here.
+ * One table on the floor, seen from above.
  */
 export default function TableTop({ table, selected = false, onClick, style, compact = false }) {
   const { no, seats, state } = table;
   const perSide = Math.max(1, Math.round(seats / 2));
   const chairs = (side) => Array.from({ length: perSide }, (_, i) => <i key={`${side}${i}`} className="chair" />);
-  const label = state === 'seated' ? `${table.seatedMinutes ?? 0} min`
-    : state === 'uncleared' ? 'to clear' : `${seats} seats`;
+  const label = state === 'seated'
+    ? `${table.seatedMinutes ?? 0} min`
+    : state === 'assigned'
+      ? 'assigned'
+      : state === 'uncleared'
+        ? 'to clear'
+        : `${seats} seats`;
   const content = (
     <>
       <span className="tt-tag mono">{no}</span>
@@ -17,7 +19,7 @@ export default function TableTop({ table, selected = false, onClick, style, comp
         <span className="tt-chairs is-top">{chairs('t')}</span>
         <span className="tt-top">
           {state === 'uncleared' && <span className="tt-plates" aria-hidden="true"><i /><i /></span>}
-          {state === 'seated' && <span className="tt-party mono">{table.partyId}</span>}
+          {(state === 'seated' || state === 'assigned') && <span className="tt-party mono">{table.partyId}</span>}
         </span>
         <span className="tt-chairs is-bottom">{chairs('b')}</span>
       </span>

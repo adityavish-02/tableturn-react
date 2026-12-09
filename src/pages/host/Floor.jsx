@@ -10,7 +10,7 @@ import { SkeletonFloor, SkeletonLines } from '../../components/Skeleton.jsx';
 import TableTop from '../../components/TableTop.jsx';
 import { formatTime } from '../../data/format.js';
 import { explain } from '../../data/messages.js';
-import { BRANCH, SECTIONS, STATES } from '../../data/restaurant.js';
+import { ALL_STATE_NAMES, BRANCH, SECTIONS, STATES } from '../../data/restaurant.js';
 import { useFloor, useTable } from '../../hooks/useTableTurn.js';
 import { useApp, usePartyList } from '../../state/AppContext.jsx';
 
@@ -37,7 +37,7 @@ function Outcome({ answer, facts, ok }) {
   return <div className="drawer-result is-no"><Icon name="alert" size={16} /><div><strong>{title}</strong><p>{text}</p></div></div>;
 }
 
-/** The host seats a party here: every party can be picked, so each refusal can be reached. */
+/** The host assigns or seats a party here. */
 function SeatForm({ table }) {
   const { post } = useApp();
   const list = usePartyList();
@@ -48,19 +48,56 @@ function SeatForm({ table }) {
   if (!list) return <SkeletonLines rows={2} label="Loading waitlist" />;
   const parties = [...list].sort((a, b) => (a.state === 'waiting' ? 0 : 1) - (b.state === 'waiting' ? 0 : 1));
   const party = picked ?? parties.filter((p) => p.state === 'waiting').at(-1)?.partyId ?? parties[0]?.partyId ?? '';
-  if (parties.length === 0) {
-    return <p className="drawer-empty">Nobody is on the list yet. <Link to="/host/waitlist">Add a party to the waitlist</Link> to seat them here.</p>;
-  }
-  async function seat(e) {
-    e.preventDefault();
-    setPicked(party);
+
+  async function runAction(kind, path, body) {
     setSubmitting(true);
     try {
-      setAnswer(await post('/seatings', { partyId: party, table: table.no }));
+      const res = await post(path, body);
+      setAnswer({ kind, ...res });
     } finally {
       setSubmitting(false);
     }
   }
+
+  if (table.state === 'assigned' && table.seatingId) {
+    return (
+      <div className="drawer-form">
+        <p className="field-label">Assigned to {table.partyId} · {table.seatingId}</p>
+        <div className="drawer-form-row">
+          <button type="button" className="btn btn-primary" disabled={submitting}
+            onClick={() => runAction('seat', `/seatings/${table.seatingId}/seat`)}>
+            Confirm seated
+          </button>
+          <button type="button" className="btn btn-soft" disabled={submitting}
+            onClick={() => runAction('no_show', `/parties/${table.partyId}/no-show`)}>
+            No-show
+          </button>
+          <button type="button" className="btn btn-soft" disabled={submitting}
+            onClick={() => runAction('cancel', `/parties/${table.partyId}/cancel`)}>
+            Cancel
+          </button>
+        </div>
+        <Outcome answer={answer} facts={{ partyId: table.partyId, table: table.no, seatingId: table.seatingId }}
+          ok={(b) => {
+            if (answer.kind === 'assign') return `${b.partyId} assigned to ${b.table}. Confirm seated when they arrive.`;
+            if (answer.kind === 'seat') return `${b.partyId} seated at ${b.table} after waiting ${b.waitedMinutes} min.`;
+            if (answer.kind === 'no_show') return `${b.partyId} marked as no-show; ${table.no} is free.`;
+            return `${b.partyId} removed from queue; ${table.no} is free.`;
+          }} />
+      </div>
+    );
+  }
+
+  if (parties.length === 0) {
+    return <p className="drawer-empty">Nobody is on the list yet. <Link to="/host/waitlist">Add a party to the waitlist</Link> to seat them here.</p>;
+  }
+
+  async function seat(e) {
+    e.preventDefault();
+    setPicked(party);
+    await runAction('seat', '/seatings', { partyId: party, table: table.no });
+  }
+
   return (
     <form className="drawer-form" onSubmit={seat}>
       <label className="field-label" htmlFor="seat-party">Seat a party at {table.no}</label>
@@ -68,14 +105,20 @@ function SeatForm({ table }) {
         <Dropdown id="seat-party" label="Party to seat" value={party} onChange={(v) => { setPicked(v); setAnswer(null); }}
           options={parties.map((p) => ({ value: p.partyId, label: `${p.partyId} · ${p.name}`, note: `${p.covers} ${p.covers === 1 ? 'cover' : 'covers'} · ${p.state}` }))} />
         <button type="submit" className="btn btn-primary" disabled={submitting}>Seat</button>
+        <button type="button" className="btn btn-soft" disabled={submitting}
+          onClick={() => { setPicked(party); runAction('assign', '/seatings/assign', { partyId: party, table: table.no }); }}>
+          Assign
+        </button>
       </div>
       <Outcome answer={answer} facts={{ partyId: party, table: table.no, seats: table.seats, covers: parties.find((p) => p.partyId === party)?.covers }}
-        ok={(b) => `${b.partyId} seated at ${b.table} after waiting ${b.waitedMinutes} min.`} />
+        ok={(b) => (answer.kind === 'assign'
+          ? `${b.partyId} assigned to ${b.table}. Confirm seated when they arrive.`
+          : `${b.partyId} seated at ${b.table} after waiting ${b.waitedMinutes} min.`)} />
     </form>
   );
 }
 
-/** Joseph marks the table: Leave when the party goes, Clear once it is wiped. A second press is refused. */
+/** Joseph marks the table: Confirm seated (if assigned), Leave when the party goes, Clear once wiped. */
 function StaffActions({ table }) {
   const { post } = useApp();
   const current = table?.seatingId ?? null;
@@ -98,20 +141,25 @@ function StaffActions({ table }) {
     <div className="drawer-form">
       <p className="field-label">Seating {acting}</p>
       <div className="drawer-form-row">
+        {table.state === 'assigned' && (
+          <button type="button" className="btn btn-primary" disabled={submitting} onClick={() => act('seat')}>
+            <Icon name="check" size={16} /> Seat
+          </button>
+        )}
         <button type="button" className="btn btn-primary" disabled={submitting} onClick={() => act('leave')}><Icon name="door" size={16} /> Leave</button>
         <button type="button" className="btn btn-soft" disabled={submitting} onClick={() => act('clear')}><Icon name="sparkle" size={16} /> Clear</button>
       </div>
       <Outcome answer={answer} facts={{ seatingId: acting }}
-        ok={(b) => (answer.kind === 'leave'
-          ? `The party left at ${formatTime(Date.parse(b.leftAt))}. The table needs clearing now.`
-          : `${b.table} is free. The party had it for ${b.turnMinutes} min.`)} />
+        ok={(b) => {
+          if (answer.kind === 'seat') return `${b.partyId} seated at ${b.table} after waiting ${b.waitedMinutes} min.`;
+          return answer.kind === 'leave'
+            ? `The party left at ${formatTime(Date.parse(b.leftAt))}. The table needs clearing now.`
+            : `${b.table} is free. The party had it for ${b.turnMinutes} min.`;
+        }} />
     </div>
   );
 }
 
-/**
- * One table, read on its own from GET /branches/Baner/tables/{no}.
- */
 function TableDrawer({ no, mode, onClose, onOpenParty }) {
   const tableQuery = useTable(no);
   const closeRef = useRef(null);
@@ -156,7 +204,7 @@ function TableDrawer({ no, mode, onClose, onOpenParty }) {
           <>
             <div className="drawer-table"><TableTop table={table} /></div>
             <dl className="facts">
-              <div><dt>State</dt><dd className={`state-word is-${table.state}`}>{STATES.find((s) => s.id === table.state)?.name}</dd></div>
+              <div><dt>State</dt><dd className={`state-word is-${table.state}`}>{ALL_STATE_NAMES[table.state] ?? table.state}</dd></div>
               {table.partyId && <div><dt>Party</dt><dd className="mono">{table.partyId}</dd></div>}
               {table.state === 'seated' && <div><dt>Seated for</dt><dd className="mono">{table.seatedMinutes} min</dd></div>}
             </dl>
@@ -171,9 +219,6 @@ function TableDrawer({ no, mode, onClose, onOpenParty }) {
   );
 }
 
-/**
- * The floor: GET /branches/Baner/tables with the filters as query parameters.
- */
 export default function Floor({ mode }) {
   const [params, setParams] = useSearchParams();
   const [selected, setSelected] = useState(null);

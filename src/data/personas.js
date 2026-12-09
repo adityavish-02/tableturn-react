@@ -12,7 +12,7 @@ export const PERSONAS = [
     id: 'staff', name: 'Joseph', role: 'Floor staff', color: '#b45309',
     blurb: 'Works the floor. Marks a table when the party leaves, and again once it is wiped.',
     nav: [{ to: '/staff', label: 'Tables', icon: 'grid' }],
-},
+  },
   {
     id: 'guest', name: 'A guest', role: 'Guest', color: '#4c51bf',
     blurb: 'Gives a name at the stand. Sees the wait they were quoted and, once seated, the wait they had.',
@@ -21,7 +21,11 @@ export const PERSONAS = [
   {
     id: 'manager', name: 'Ravi', role: 'Manager', color: '#be123c',
     blurb: 'Owns the restaurant. Reads every party’s record.',
-    nav: [{ to: '/manager/board', label: 'The board', icon: 'book' }],
+    nav: [
+      { to: '/manager/board', label: 'The board', icon: 'book' },
+      { to: '/manager/events', label: 'Event history', icon: 'list' },
+      { to: '/manager/settings', label: 'Settings', icon: 'sliders' },
+    ],
   },
 ];
 

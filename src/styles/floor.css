@@ -314,3 +314,10 @@ button.tabletop:hover { transform: translateY(-2px); box-shadow: 0 4px 0 rgba(0,
   .page.is-fit .tt-top { height: 26px; }
   .page.is-fit .legend-below { margin-top: var(--s-3); }
 }
+
+
+.tt-dot.is-assigned { background: #2563eb; }
+.tabletop.is-assigned .tt-top { background: linear-gradient(180deg, #bfdbfe, #93c5fd); }
+.tabletop.is-assigned .chair { background: #2563eb; }
+.tabletop.is-assigned .tt-label { color: #1d4ed8; }
+.state-word.is-assigned { color: #1d4ed8; }

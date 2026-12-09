@@ -8,6 +8,9 @@ export const queryKeys = {
   table: (no) => ['table', BRANCH.code, no],
   parties: (filters = {}) => ['parties', filters],
   party: (id) => ['party', id],
+  guest: (code) => ['guest', code],
+  events: (filters = {}) => ['events', filters],
+  analytics: (filters = {}) => ['analytics', filters],
 };
 
 const POLL_MS = 20_000;
@@ -72,6 +75,46 @@ export function useParty(id) {
   });
 }
 
+export function useGuestByCode(code) {
+  const clean = (code || '').trim().toUpperCase();
+  return useQuery({
+    queryKey: queryKeys.guest(clean),
+    queryFn: () => fetchOrThrow(`/guest/${encodeURIComponent(clean)}`),
+    enabled: Boolean(clean),
+    refetchInterval: POLL_MS,
+  });
+}
+
+export function useEvents({ kind, partyId, actor, from, to, limit = 25, offset = 0 } = {}) {
+  const query = new URLSearchParams();
+  if (kind) query.set('kind', kind);
+  if (partyId) query.set('party_id', partyId);
+  if (actor) query.set('actor', actor);
+  if (from) query.set('from', from);
+  if (to) query.set('to', to);
+  query.set('limit', String(limit));
+  query.set('offset', String(offset));
+
+  return useQuery({
+    queryKey: queryKeys.events({ kind: kind ?? '', partyId: partyId ?? '', actor: actor ?? '', from: from ?? '', to: to ?? '', limit, offset }),
+    queryFn: () => fetchOrThrow(`/events?${query.toString()}`),
+    refetchInterval: POLL_MS,
+  });
+}
+
+export function useAnalytics({ from, to } = {}) {
+  const query = new URLSearchParams();
+  if (from) query.set('from', from);
+  if (to) query.set('to', to);
+  const qs = query.toString();
+
+  return useQuery({
+    queryKey: queryKeys.analytics({ from: from ?? '', to: to ?? '' }),
+    queryFn: () => fetchOrThrow(`/analytics/summary${qs ? `?${qs}` : ''}`),
+    refetchInterval: POLL_MS,
+  });
+}
+
 export function useInvalidateTableTurn() {
   const qc = useQueryClient();
   return () => {
@@ -79,6 +122,10 @@ export function useInvalidateTableTurn() {
     qc.invalidateQueries({ queryKey: ['table'] });
     qc.invalidateQueries({ queryKey: ['parties'] });
     qc.invalidateQueries({ queryKey: ['party'] });
+    qc.invalidateQueries({ queryKey: ['guest'] });
+    qc.invalidateQueries({ queryKey: ['events'] });
+    qc.invalidateQueries({ queryKey: ['analytics'] });
+    qc.invalidateQueries({ queryKey: ['settings'] });
   };
 }
 

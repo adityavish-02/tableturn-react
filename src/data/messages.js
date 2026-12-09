@@ -1,6 +1,5 @@
 import { BRANCH, SECTIONS, STATES } from './restaurant.js';
 
-/** "Window, Garden or Indoor" */
 const orList = (names) => `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
 
 function coversWord(n) {
@@ -8,7 +7,6 @@ function coversWord(n) {
   return words[n] ?? String(n);
 }
 
-/** What to fix in one field, from the field's name and the value the screen sent for it. */
 function fieldText(field, facts, maxCovers = 6) {
   const value = facts[field];
   switch (field) {
@@ -23,6 +21,12 @@ function fieldText(field, facts, maxCovers = 6) {
       return 'Type how many people: at least one.';
     case 'phone':
       return 'Type the phone with its country code, like +919876543210.';
+    case 'notes':
+      return 'Keep notes to 200 characters or fewer.';
+    case 'defaultQuoteMinutes':
+      return 'Enter a quote between 1 and 240 minutes.';
+    case 'smallPartyUpgrade':
+      return 'Pick never, when_nobody_larger_waits, or always.';
     case 'section':
       return `Pick a section: ${orList(SECTIONS)}.`;
     case 'state':
@@ -36,7 +40,6 @@ function fieldText(field, facts, maxCovers = 6) {
   }
 }
 
-/** The fields a refusal names, each with what to fix in it: { name: 'Type the party’s name first.' }. */
 export function fieldWords(answer, facts, maxCovers = 6) {
   const list = answer?.body?.fieldErrors ?? answer?.body?.errors ?? [];
   const fields = list.map((e) => e.field).filter(Boolean);
@@ -70,12 +73,18 @@ export function explain(answer, known, maxCovers = 6) {
         : { title: 'Not at a larger table', text: `A smaller party cannot take a larger table here: table ${facts.table} is kept for its size. Under this setting a smaller party never takes a larger table.` };
     case '/errors/already-left':
       return { title: 'The party has already left', text: `The party of seating ${facts.seatingId} has already left. Nothing changed.` };
+    case '/errors/not-seated-yet':
+      return { title: 'The party has not sat down yet', text: 'Mark them seated before marking that they left.' };
     case '/errors/not-left-yet':
       return { title: 'The party is still at the table', text: 'Press Leave when they go; clear the table after that.' };
     case '/errors/already-cleared':
       return { title: 'The table was already cleared', text: `Seating ${facts.seatingId} has already been cleared. Nothing changed.` };
+    case '/errors/invalid-transition':
+      return { title: 'Action not allowed in this state', text: body.detail || 'That change is not valid for the party’s current state.' };
+    case '/errors/concurrent-modification':
+      return { title: 'Updated by someone else', text: body.detail || 'Another staff member just updated this table or party. Please retry.' };
     case '/errors/no-such-party':
-      return { title: 'No such party', text: `Party ${facts.partyId} is not on the list of this branch.` };
+      return { title: 'No such party', text: `Party ${facts.partyId ?? facts.guestCode ?? ''} is not on the list of this branch.` };
     case '/errors/no-such-table':
       return { title: 'No such table', text: `Branch ${BRANCH.code} has no table ${facts.table}. Tables run from T01 to T22.` };
     case '/errors/no-such-seating':

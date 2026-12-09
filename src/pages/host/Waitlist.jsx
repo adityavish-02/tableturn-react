@@ -12,7 +12,6 @@ import { BRANCH } from '../../data/restaurant.js';
 import { useParties, useSettings } from '../../hooks/useTableTurn.js';
 import { useApp } from '../../state/AppContext.jsx';
 
-/** The answer to "join the list": the party's number and place, or why not. */
 function JoinResult({ answer, sent, queue, onOpen, onNext }) {
   if (!answer) {
     return (
@@ -29,26 +28,105 @@ function JoinResult({ answer, sent, queue, onOpen, onNext }) {
   return <div className="result result-no"><Problem answer={answer} facts={sent} /></div>;
 }
 
-/**
- * Meera's waitlist: POST /waitlist adds a party and quotes its wait; parties are read from GET /parties.
- */
+function EditPartyModal({ party, maxCovers, onClose }) {
+  const { patch } = useApp();
+  const [name, setName] = useState(party.name);
+  const [covers, setCovers] = useState(party.covers);
+  const [phone, setPhone] = useState('');
+  const [notes, setNotes] = useState(party.notes ?? '');
+  const [answer, setAnswer] = useState(null);
+  const [sent, setSent] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  const fieldErrors = fieldWords(answer, sent, maxCovers);
+
+  async function save(e) {
+    e.preventDefault();
+    const body = { name, covers: Number(covers), notes };
+    if (phone.trim()) body.phone = phone.trim();
+    setSaving(true);
+    try {
+      const res = await patch(`/parties/${party.partyId}`, body);
+      setSent(body);
+      setAnswer(res);
+      if (res.ok) onClose();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="drawer-scrim" onClick={onClose}>
+      <aside className="drawer" role="dialog" aria-modal="true" aria-label={`Edit ${party.partyId}`} onClick={(e) => e.stopPropagation()}>
+        <header className="drawer-head">
+          <div>
+            <p className="eyebrow">Edit party</p>
+            <h2 className="drawer-title mono">{party.partyId}</h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
+        </header>
+        <form className="drawer-form" onSubmit={save} noValidate>
+          <div className="field">
+            <label className="field-label" htmlFor="edit-name">Name</label>
+            <div className={`input-wrap${fieldErrors.name ? ' has-error' : ''}`}>
+              <input id="edit-name" className="input" value={name} onChange={(e) => setName(e.target.value)} />
+            </div>
+            {fieldErrors.name && <p className="field-error">{fieldErrors.name}</p>}
+          </div>
+          <div className="field">
+            <label className="field-label" htmlFor="edit-covers">Covers</label>
+            <div className={`input-wrap${fieldErrors.covers ? ' has-error' : ''}`}>
+              <input id="edit-covers" className="input mono" type="number" value={covers} onChange={(e) => setCovers(e.target.value)} />
+            </div>
+            {fieldErrors.covers && <p className="field-error">{fieldErrors.covers}</p>}
+          </div>
+          <div className="field">
+            <label className="field-label" htmlFor="edit-phone">Phone (optional update)</label>
+            <div className={`input-wrap${fieldErrors.phone ? ' has-error' : ''}`}>
+              <input id="edit-phone" className="input mono" value={phone} placeholder="+919876543210" onChange={(e) => setPhone(e.target.value)} />
+            </div>
+            {fieldErrors.phone && <p className="field-error">{fieldErrors.phone}</p>}
+          </div>
+          <div className="field">
+            <label className="field-label" htmlFor="edit-notes">Notes</label>
+            <div className={`input-wrap${fieldErrors.notes ? ' has-error' : ''}`}>
+              <input id="edit-notes" className="input" value={notes} placeholder="High chair, window seat" onChange={(e) => setNotes(e.target.value)} />
+            </div>
+            {fieldErrors.notes && <p className="field-error">{fieldErrors.notes}</p>}
+          </div>
+          {answer && !answer.ok && <Problem answer={answer} facts={sent} compact />}
+          <div className="drawer-form-row">
+            <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
+            <button type="button" className="btn btn-soft" onClick={onClose}>Cancel</button>
+          </div>
+        </form>
+      </aside>
+    </div>
+  );
+}
+
 export default function Waitlist() {
   const { post, now } = useApp();
   const [name, setName] = useState('');
   const [covers, setCovers] = useState(2);
   const [phone, setPhone] = useState('');
+  const [notes, setNotes] = useState('');
   const [answer, setAnswer] = useState(null);
   const [sent, setSent] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [actionError, setActionError] = useState(null);
   const [openParty, setOpenParty] = useState(null);
+  const [editingParty, setEditingParty] = useState(null);
 
   const partiesQuery = useParties();
   const settingsQuery = useSettings();
   const maxCovers = settingsQuery.data?.maxCovers ?? 6;
   const records = partiesQuery.data?.parties ?? null;
   const parties = records ?? [];
-  const waiting = parties.filter((p) => p.state === 'waiting').sort((a, b) => a.position - b.position || a.partyId.localeCompare(b.partyId));
-  const done = parties.filter((p) => p.state !== 'waiting');
+  const waiting = parties
+    .filter((p) => p.state === 'waiting' || p.state === 'assigned')
+    .sort((a, b) => a.position - b.position || a.partyId.localeCompare(b.partyId));
+  const done = parties.filter((p) => p.state !== 'waiting' && p.state !== 'assigned');
   const fieldErrors = fieldWords(answer, sent, maxCovers);
   const handing = answer?.status === 201;
 
@@ -56,15 +134,23 @@ export default function Waitlist() {
     e.preventDefault();
     const body = { name, covers: Number(covers) };
     if (phone.trim()) body.phone = phone.trim();
+    if (notes.trim()) body.notes = notes.trim();
     setSubmitting(true);
     try {
       const result = await post('/waitlist', body);
       setSent(body);
       setAnswer(result);
-      if (result.status === 201) { setName(''); setPhone(''); }
+      if (result.status === 201) { setName(''); setPhone(''); setNotes(''); }
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function runQueueAction(e, partyId, action) {
+    e.stopPropagation();
+    setActionError(null);
+    const res = await post(`/parties/${partyId}/${action}`);
+    if (!res.ok) setActionError({ answer: res, facts: { partyId } });
   }
 
   return (
@@ -80,6 +166,7 @@ export default function Waitlist() {
       {partiesQuery.isError && partiesQuery.error?.networkError && (
         <BackendBanner error={partiesQuery.error} onRetry={() => partiesQuery.refetch()} />
       )}
+      {actionError && <Problem answer={actionError.answer} facts={actionError.facts} compact />}
 
       <div className="split">
         <form className={`card form${handing ? ' is-locked' : ''}`} onSubmit={join} noValidate>
@@ -112,6 +199,14 @@ export default function Waitlist() {
               </div>
               <p className={fieldErrors.phone ? 'field-error' : 'field-help'}>{fieldErrors.phone ?? 'Kept for calling them back. It never appears in the party’s record.'}</p>
             </div>
+            <div className="field">
+              <label className="field-label" htmlFor="party-notes"><span className="step-no">4</span> Notes <span className="muted">(optional)</span></label>
+              <div className={`input-wrap${fieldErrors.notes ? ' has-error' : ''}`}>
+                <input id="party-notes" className="input" value={notes} placeholder="High chair, wheelchair access, birthday" maxLength={200}
+                  onChange={(e) => { setNotes(e.target.value); setAnswer(null); }} aria-invalid={Boolean(fieldErrors.notes)} />
+              </div>
+              <p className={fieldErrors.notes ? 'field-error' : 'field-help'}>{fieldErrors.notes ?? 'Seating preferences or accessibility notes for the host.'}</p>
+            </div>
             <button type="submit" className="btn btn-primary btn-lg btn-block">
               {submitting ? 'Adding…' : 'Add to the list'} <Icon name="plus" size={18} />
             </button>
@@ -142,17 +237,38 @@ export default function Waitlist() {
         ) : (
           <div className="table-card">
             <table className="table">
-              <thead><tr><th>Place</th><th>Party</th><th>Name</th><th>Covers</th><th>Joined</th><th>Quoted</th><th>Waiting</th><th aria-label="Open" /></tr></thead>
+              <thead><tr><th>Place</th><th>Party</th><th>Name</th><th>Covers</th><th>Joined</th><th>Quoted</th><th>Waiting</th><th aria-label="Actions" /><th aria-label="Open" /></tr></thead>
               <tbody>
                 {waiting.map((p, i) => (
                   <tr key={p.partyId} className="is-openable" style={{ '--i': i }} onClick={() => setOpenParty(p.partyId)}>
-                    <td className="mono strong">{p.position}</td>
+                    <td className="mono strong">{p.queuePosition ?? p.position}</td>
                     <td className="mono">{p.partyId}</td>
-                    <td>{p.name}</td>
+                    <td>
+                      {p.name}
+                      {p.notes && <span className="muted" style={{ display: 'block', fontSize: 12 }}>{p.notes}</span>}
+                    </td>
                     <td className="mono">{p.covers}</td>
                     <td className="mono">{formatTime(Date.parse(p.joinedAt))}</td>
                     <td className="mono">{p.quotedMinutes} min</td>
                     <td className="mono">{Math.floor((now - Date.parse(p.joinedAt)) / 60000)} min</td>
+                    <td>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        {p.state === 'waiting' && (
+                          <button type="button" className="btn btn-soft" style={{ minHeight: 28, padding: '0 8px', fontSize: 12 }}
+                            onClick={(e) => { e.stopPropagation(); setEditingParty(p); }}>
+                            Edit
+                          </button>
+                        )}
+                        <button type="button" className="btn btn-soft" style={{ minHeight: 28, padding: '0 8px', fontSize: 12 }}
+                          onClick={(e) => runQueueAction(e, p.partyId, 'no-show')}>
+                          No-show
+                        </button>
+                        <button type="button" className="btn btn-soft" style={{ minHeight: 28, padding: '0 8px', fontSize: 12 }}
+                          onClick={(e) => runQueueAction(e, p.partyId, 'cancel')}>
+                          Cancel
+                        </button>
+                      </div>
+                    </td>
                     <td>
                       <button type="button" className="row-link" aria-label={`Open ${p.partyId}'s record`}
                         onClick={(e) => { e.stopPropagation(); setOpenParty(p.partyId); }}>
@@ -197,6 +313,7 @@ export default function Waitlist() {
         </section>
       )}
 
+      {editingParty && <EditPartyModal party={editingParty} maxCovers={maxCovers} onClose={() => setEditingParty(null)} />}
       {openParty && <PartyNotebook key={openParty} id={openParty} onClose={() => setOpenParty(null)} />}
     </div>
   );
