@@ -1,136 +1,53 @@
-import { useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { PERSONAS } from '../data/personas.js';
 import { BRANCH } from '../data/restaurant.js';
-import { PERSONAS, personaForPath } from '../data/personas.js';
-import { useApp, usePartyList } from '../state/AppContext.jsx';
+import { homeForRole, useAuth } from '../state/AuthContext.jsx';
 import Icon from './Icon.jsx';
-import useDismiss from './useDismiss.js';
 
 export function Avatar({ persona, size = 34 }) {
   return (
     <span className="avatar" style={{ '--avatar': persona.color, width: size, height: size, fontSize: size * 0.42 }}>
-      {persona.name.replace('A ', '')[0].toUpperCase()}
+      {persona.name[0].toUpperCase()}
     </span>
   );
 }
 
-/** The guest persona shows the party being viewed. */
-function withParty(persona, party) {
-  if (persona.id !== 'guest' || !party) return persona;
-  return { ...persona, name: `${party.name} party`, role: `Guest · ${party.partyId}` };
-}
-
-/** The parties on the list, to view the app as one of them. */
-function PartyList({ parties, value, onChoose }) {
-  if (parties.length === 0) {
-    return <p className="party-list-empty">Nobody is on the list yet. Add a party as Meera, the host.</p>;
+function readInitialTheme() {
+  try {
+    const saved = window.localStorage.getItem('tableturn_theme');
+    if (saved === 'dark' || saved === 'light') return saved;
+  } catch {
+    // ignore
   }
-  return (
-    <div className="party-list" role="listbox" aria-label="Parties">
-      <p className="popover-label">Be the guest of</p>
-      {parties.map((p) => (
-        <button key={p.partyId} type="button" role="option" aria-selected={p.partyId === value}
-          className={`party-option${p.partyId === value ? ' is-current' : ''}`} onClick={() => onChoose(p.partyId)}>
-          <span className="party-option-id mono">{p.partyId}</span>
-          <span className="party-option-name">{p.name}</span>
-          <span className="party-option-covers">{p.covers} <Icon name="users" size={12} /></span>
-        </button>
-      ))}
-    </div>
-  );
+  return 'light';
 }
 
-function PersonaMenu({ current, parties }) {
-  const [open, setOpen] = useState(false);
-  const [partiesOpen, setPartiesOpen] = useState(false);
+export default function Header({ connectionStatus = null }) {
+  const { isAuthenticated, user, logout } = useAuth();
   const navigate = useNavigate();
-  const box = useRef(null);
-  const { guestParty, setGuestParty } = useApp();
-  const party = parties.find((p) => p.partyId === guestParty);
+  const [theme, setTheme] = useState(readInitialTheme);
 
-  function close() {
-    setOpen(false);
-    setPartiesOpen(false);
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      window.localStorage.setItem('tableturn_theme', theme);
+    } catch {
+      // ignore
+    }
+  }, [theme]);
+
+  const persona = user ? PERSONAS.find((p) => p.id === user.role) ?? { name: user.displayName, role: user.role, color: '#0f766e' } : null;
+
+  function onSignOut() {
+    logout();
+    navigate('/login');
   }
-  useDismiss(box, open, close);
-
-  function choose(persona) {
-    close();
-    navigate(persona.nav[0].to);
-  }
-
-  /** Become the guest of this party, and go to their wait. */
-  function chooseParty(id) {
-    setGuestParty(id);
-    close();
-    navigate('/guest');
-  }
-
-  return (
-    <div className="persona-menu" ref={box}>
-      <button type="button" className="persona-current" onClick={() => (open ? close() : setOpen(true))} aria-expanded={open}>
-        <Avatar persona={current} size={30} />
-        <span className="persona-current-text">
-          <span className="persona-current-name">{current.name}</span>
-          <span className="persona-current-role">{current.role}</span>
-        </span>
-        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
-      </button>
-      {open && (
-        <div className="persona-popover" role="menu">
-          <p className="popover-label">View the restaurant as</p>
-          {PERSONAS.map((base) => withParty(base, party)).map((p) => {
-            const option = (
-              <button key={p.id} type="button" role="menuitem" aria-haspopup={p.id === 'guest' ? 'listbox' : undefined}
-                aria-expanded={p.id === 'guest' ? partiesOpen : undefined} aria-current={p.id === current.id ? 'true' : undefined}
-                className={`persona-option${p.id === current.id ? ' is-current' : ''}${p.id === 'guest' && partiesOpen ? ' is-hovered' : ''}`}
-                onClick={() => (p.id === 'guest' ? setPartiesOpen(true) : choose(p))}>
-                <Avatar persona={p} size={34} />
-                <span>
-                  <span className="persona-option-name">{p.name}</span>
-                  <span className="persona-option-role">{p.role}</span>
-                </span>
-                {p.id === current.id && <Icon name="check" size={16} className="persona-option-check" />}
-              </button>
-            );
-            if (p.id !== 'guest') return option;
-            // The guest opens the parties beside the menu: hover on a computer, a click on a phone.
-            return (
-              <div key={p.id} className="persona-option-wrap"
-                onMouseEnter={() => setPartiesOpen(true)} onMouseLeave={() => setPartiesOpen(false)}>
-                {option}
-                {partiesOpen && (
-                  <div className="persona-submenu">
-                    <div className="persona-submenu-panel">
-                      <PartyList parties={parties} value={guestParty} onChoose={chooseParty} />
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
-export default function Header() {
-  const { pathname } = useLocation();
-  const { guestParty } = useApp();
-  const parties = usePartyList() ?? [];
-  const found = personaForPath(pathname);
-  const persona = found && withParty(found, parties.find((p) => p.partyId === guestParty));
 
   return (
     <header className="header">
       <div className="header-inner">
         <div className="header-start">
-          {persona && (
-            <Link to="/" className="back-home" aria-label="Back to the home page" title="Back to the home page">
-              <Icon name="back" size={20} />
-            </Link>
-          )}
           <Link to="/" className="brand" aria-label="TableTurn home">
             <span className="brand-mark" aria-hidden="true"><i /><i /><i /><i /><i /><i /></span>
             <span className="brand-text">
@@ -141,7 +58,45 @@ export default function Header() {
         </div>
 
         <div className="header-tools">
-          {persona && <PersonaMenu current={persona} parties={parties} />}
+          {connectionStatus && (
+            <span className={`live-pill is-${connectionStatus}`} role="status" aria-label={`Live sync ${connectionStatus}`}>
+              <span className="live-dot" aria-hidden="true" />
+              <span>{connectionStatus === 'live' ? 'Live' : connectionStatus === 'reconnecting' ? 'Reconnecting…' : 'Offline'}</span>
+            </span>
+          )}
+
+          <button
+            type="button"
+            className="btn btn-soft"
+            style={{ minHeight: 36, padding: '0 10px' }}
+            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+            aria-pressed={theme === 'dark'}
+            onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          >
+            {theme === 'dark' ? 'Light' : 'Dark'}
+          </button>
+
+          {isAuthenticated && persona ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <Link to={homeForRole(user.role)} className="persona-current" style={{ textDecoration: 'none' }}>
+                <Avatar persona={{ ...persona, name: user.displayName }} size={28} />
+                <span className="persona-current-text">
+                  <span className="persona-current-name">{user.displayName}</span>
+                  <span className="persona-current-role">{user.role}</span>
+                </span>
+              </Link>
+              <button type="button" className="btn btn-soft" style={{ minHeight: 36 }} onClick={onSignOut}>
+                Sign out
+              </button>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Link to="/guest" className="btn btn-soft" style={{ minHeight: 36 }}>Guest lookup</Link>
+              <Link to="/login" className="btn btn-primary" style={{ minHeight: 36 }}>
+                Sign in <Icon name="lock" size={14} />
+              </Link>
+            </div>
+          )}
         </div>
       </div>
     </header>

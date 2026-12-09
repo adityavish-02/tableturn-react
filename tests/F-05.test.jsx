@@ -196,8 +196,6 @@ describe('F-05 · A party joins the list', () => {
     await user.click(add());
     expect(await screen.findByText('No table here seats that many')).toBeInTheDocument();
     expect(waitlistTab()).toHaveAccessibleName('Waitlist');
-    await user.click(screen.getByRole('button', { name: /Meera/ }));
-    await user.hover(within(screen.getByRole('menu')).getByRole('menuitem', { name: /Guest/ }));
-    expect(screen.getByText('Nobody is on the list yet. Add a party as Meera, the host.')).toBeInTheDocument();
+    expect(screen.getByText('Nobody is waiting')).toBeInTheDocument();
   });
 });

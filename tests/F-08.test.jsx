@@ -137,21 +137,21 @@ describe('F-08 · The floor staff\'s view', () => {
   });
 
   test('once Joseph has cleared T19, Meera finds it free on her floor and can seat a new party there', async () => {
-    const { user, address } = await josephAtT19((api) => join(api, 'Mehta', 6));
+    const { user } = await josephAtT19((api) => join(api, 'Mehta', 6));
     await user.click(leaveButton());
     await within(drawer()).findByText('The party left at 21:20. The table needs clearing now.');
     await user.click(clearButton());
     await within(drawer()).findByText('T19 is free. The party had it for 42 min.');
     await user.click(within(drawer()).getByRole('button', { name: 'Close' }));
-    await user.click(screen.getByRole('button', { name: /Joseph/ }));
-    await user.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: /Meera/ }));
-    expect(address()).toBe('/host/floor');
-    await user.click(await screen.findByRole('button', { name: 'Table T19, 6 seats, free' }));
-    await within(drawer()).findByText('Seat a party at T19');
-    await user.click(within(drawer()).getByRole('button', { name: /^Party to seat/ }));
+    cleanup();
+    const meera = await openAnotherScreen('/host/floor', { as: 'host' });
+    await user.click(await meera.findByRole('button', { name: 'Table T19, 6 seats, free' }));
+    const meeraDrawer = meera.getByRole('dialog');
+    await within(meeraDrawer).findByText('Seat a party at T19');
+    await user.click(within(meeraDrawer).getByRole('button', { name: /^Party to seat/ }));
     await user.click(screen.getByRole('option', { name: /W002/ }));
-    await user.click(within(drawer()).getByRole('button', { name: 'Seat' }));
-    expect(await within(drawer()).findByText(/^W002 seated at T19/)).toBeInTheDocument();
+    await user.click(within(meeraDrawer).getByRole('button', { name: 'Seat' }));
+    expect(await within(meeraDrawer).findByText(/^W002 seated at T19/)).toBeInTheDocument();
   });
 
   test('when Joseph marks T19 on his page, Meera\'s floor open on another screen changes too, with no reload', async () => {

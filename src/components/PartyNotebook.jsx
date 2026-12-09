@@ -1,41 +1,47 @@
 import { useEffect, useRef, useState } from 'react';
+import { formatDay, formatTime, formatWhen } from '../data/format.js';
+import { useParty } from '../hooks/useTableTurn.js';
+import GuestQr from './GuestQr.jsx';
 import Icon from './Icon.jsx';
 import Problem from './Problem.jsx';
 import ScrollThumb from './ScrollThumb.jsx';
-import { formatDay, formatTime, formatWhen } from '../data/format.js';
-import { useGet } from '../state/AppContext.jsx';
+import { SkeletonLines } from './Skeleton.jsx';
 
 /** What each kind of event line says. Events carry ids and facts, never the guest's phone. */
 function eventText(event) {
   switch (event.kind) {
     case 'joined': return { icon: 'users', title: `Joined the list, ${event.covers} ${event.covers === 1 ? 'cover' : 'covers'}` };
     case 'quoted': return { icon: 'clock', title: `Quoted a ${event.quotedMinutes}-minute wait` };
+    case 'assigned': return { icon: 'grid', title: `Assigned table ${event.table}` };
     case 'seated': return { icon: 'grid', title: `Seated at ${event.table}`, note: `waited ${event.waitedMinutes} min` };
     case 'left': return { icon: 'door', title: 'Left the table' };
     case 'cleared': return { icon: 'check', title: 'Table cleared', note: `turn ${event.turnMinutes} min` };
+    case 'edited': return { icon: 'edit', title: `Updated party details${event.fields?.length ? ` (${event.fields.join(', ')})` : ''}` };
+    case 'cancelled': return { icon: 'x', title: 'Removed from queue' };
+    case 'no_show': return { icon: 'alert', title: 'Marked as no-show' };
     default: return { icon: 'list', title: event.kind };
   }
 }
 
-/** The rubber stamp on the page: the party's state now. */
 const STAMPS = {
   waiting: { text: 'Waiting', tone: 'muted' },
+  assigned: { text: 'Assigned', tone: 'holding' },
   seated: { text: 'Seated', tone: 'holding' },
   left: { text: 'Left', tone: 'muted' },
   cleared: { text: 'Cleared', tone: 'go' },
+  cancelled: { text: 'Cancelled', tone: 'muted' },
+  no_show: { text: 'No-show', tone: 'muted' },
 };
 
 /**
- * One party's record (GET /parties/{partyId}), opened like a notebook over the page you are on. The
- * address bar does not change: close it (×, Esc, or a click outside) and you are where you were.
+ * One party's record (GET /parties/{partyId}), opened like a notebook over the page you are on.
  */
 export default function PartyNotebook({ id, onClose }) {
-  const answer = useGet(`/parties/${id}`);
+  const partyQuery = useParty(id);
   const [closing, setClosing] = useState(false);
   const closeRef = useRef(null);
   const pageRef = useRef(null);
-  const party = answer?.status === 200 ? answer.body : null;
-  // the turn: the record's cleared line
+  const party = partyQuery.data ?? null;
   const turn = party?.events.find((e) => e.kind === 'cleared')?.turnMinutes ?? null;
 
   function close() {
@@ -61,7 +67,7 @@ export default function PartyNotebook({ id, onClose }) {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const stamp = party && STAMPS[party.state];
+  const stamp = party && (STAMPS[party.state] ?? { text: party.state, tone: 'muted' });
 
   return (
     <div className={`nb-scrim${closing ? ' is-closing' : ''}`} onClick={close}>
@@ -87,10 +93,11 @@ export default function PartyNotebook({ id, onClose }) {
             </button>
           </header>
 
-          {answer && !party && (
+          {partyQuery.isLoading && <SkeletonLines rows={5} label={`Loading ${id}`} />}
+          {partyQuery.isError && (
             <div className="nb-blank">
               <p className="nb-hand">No page for “{id}” in this book.</p>
-              <Problem answer={answer} facts={{ partyId: id }} compact />
+              <Problem answer={partyQuery.error} facts={{ partyId: id }} compact />
               <p className="nb-help">Party ids look like <span className="mono">W001</span>. A party that was refused never gets a page, because nothing happened to it.</p>
             </div>
           )}
@@ -102,7 +109,14 @@ export default function PartyNotebook({ id, onClose }) {
                 <div><dt>Quoted</dt><dd>{party.quotedMinutes} min</dd><dd className="nb-sub">at {formatTime(Date.parse(party.quotedAt))}</dd></div>
                 <div><dt>Waited</dt><dd>{party.waitedMinutes != null ? `${party.waitedMinutes} min` : '—'}</dd><dd className="nb-sub">{party.table ? `table ${party.table}` : 'not seated yet'}</dd></div>
                 {turn != null && <div><dt>Turn</dt><dd>{turn} min</dd><dd className="nb-sub">seated to left</dd></div>}
+                {party.guestCode && <div><dt>Guest code</dt><dd className="mono">{party.guestCode}</dd><dd className="nb-sub">status link</dd></div>}
               </dl>
+              {party.notes && (
+                <p className="nb-notes" style={{ margin: '8px 0 12px', fontSize: 14, color: 'var(--ink-2)' }}>
+                  <strong>Notes:</strong> {party.notes}
+                </p>
+              )}
+              {party.guestCode && <GuestQr code={party.guestCode} size={88} />}
 
               <div className="nb-section">
                 <h3 className="nb-hand">What happened</h3>

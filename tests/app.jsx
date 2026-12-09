@@ -1,11 +1,29 @@
-// Opens the whole app at one address, on a fresh evening, the way a person would land on it.
-// Every call starts from the starting data again: the app's modules are loaded anew, so nothing a previous test did
-// is still on the floor or the list. `before(api)` can put the restaurant into a state first (parties joining,
-// seatings, leaves, clears), through the same api the screens use. `address()` reads the address bar: the path and
-// the ?query the app is on right now.
 import { render, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { vi } from 'vitest';
+import { resetMockBackend } from './mocks/server.js';
+import { api } from '../src/api.js';
+import { setAuthTokenProvider } from '../src/api/client.js';
+import App from '../src/App.jsx';
+import { ToastProvider } from '../src/components/Toast.jsx';
+import { AppProvider } from '../src/state/AppContext.jsx';
+import { AuthProvider } from '../src/state/AuthContext.jsx';
+
+const ROLE_USERS = {
+  host: { id: 1, username: 'meera', displayName: 'Meera', role: 'host', isActive: true },
+  staff: { id: 2, username: 'joseph', displayName: 'Joseph', role: 'staff', isActive: true },
+  manager: { id: 3, username: 'ravi', displayName: 'Ravi', role: 'manager', isActive: true },
+};
+
+export function authForRole(role) {
+  if (!role || role === 'guest') return null;
+  const user = ROLE_USERS[role];
+  if (!user) return null;
+  return {
+    accessToken: `mock-token-${user.username}`,
+    refreshToken: `mock-refresh-${user.username}`,
+    user,
+  };
+}
 
 function AddressBar({ onChange }) {
   const location = useLocation();
@@ -13,40 +31,46 @@ function AddressBar({ onChange }) {
   return null;
 }
 
-export async function openApp(path = '/', { before } = {}) {
-  vi.resetModules();
-  const { api } = await import('../src/api.js');
-  if (before) await before(api);
-  const { default: App } = await import('../src/App.jsx');
-  const { AppProvider } = await import('../src/state/AppContext.jsx');
+export async function openApp(path = '/', { before, as = 'manager' } = {}) {
+  resetMockBackend();
+  window.localStorage.clear();
+  if (before) {
+    setAuthTokenProvider(() => 'mock-token-ravi');
+    try {
+      await before(api);
+    } finally {
+      setAuthTokenProvider(null);
+    }
+  }
+  const initialAuth = authForRole(as);
   let current = path;
   const view = render(
     <MemoryRouter initialEntries={[path]}>
       <AddressBar onChange={(where) => { current = where; }} />
-      <AppProvider>
-        <App />
-      </AppProvider>
+      <AuthProvider initialAuth={initialAuth}>
+        <ToastProvider>
+          <AppProvider>
+            <App />
+          </AppProvider>
+        </ToastProvider>
+      </AuthProvider>
     </MemoryRouter>,
   );
-  // `on` holds queries that look at this screen only, for a test with a second screen beside it
   return { ...view, on: within(view.container), api, address: () => current };
 }
 
-/**
- * Opens a second screen of the same restaurant beside the first, as a second tablet would: the same backend, its
- * own address and its own screens. Call it after openApp. Its queries (getByRole, findByText, ...) look only at that
- * screen, as the `on` queries returned by openApp look only at the first.
- */
-export async function openAnotherScreen(path) {
-  const { default: App } = await import('../src/App.jsx');
-  const { AppProvider } = await import('../src/state/AppContext.jsx');
+export async function openAnotherScreen(path, { as = 'manager' } = {}) {
   let current = path;
   const view = render(
     <MemoryRouter initialEntries={[path]}>
       <AddressBar onChange={(where) => { current = where; }} />
-      <AppProvider>
-        <App />
-      </AppProvider>
+      <AuthProvider initialAuth={authForRole(as)}>
+        <ToastProvider>
+          <AppProvider>
+            <App />
+          </AppProvider>
+        </ToastProvider>
+      </AuthProvider>
     </MemoryRouter>,
   );
   return { ...within(view.container), address: () => current };

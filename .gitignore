@@ -1,2 +1,11 @@
 node_modules/
 dist/
+coverage/
+playwright-report/
+test-results/
+.env
+.env.local
+.env.*.local
+!.env.example
+DEMO_CREDENTIALS.local.txt
+*.local.txt

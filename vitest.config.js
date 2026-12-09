@@ -1,11 +1,19 @@
 import { defineConfig, mergeConfig } from 'vitest/config';
 import viteConfig from './vite.config.js';
 
-// The tests run the app in a pretend browser (jsdom) and use it the way a person would.
-export default mergeConfig(viteConfig, defineConfig({
-  test: {
-    environment: 'jsdom',
-    setupFiles: ['./tests/setup.js'],
-    include: ['tests/**/*.test.jsx'],
-  },
-}));
+export default mergeConfig(
+  viteConfig,
+  defineConfig({
+    test: {
+      environment: 'jsdom',
+      setupFiles: ['./tests/setup.js'],
+      include: ['tests/**/*.test.{js,jsx}'],
+      coverage: {
+        provider: 'v8',
+        reporter: ['text', 'json-summary'],
+        include: ['src/**/*.{js,jsx}'],
+        exclude: ['src/main.jsx'],
+      },
+    },
+  }),
+);

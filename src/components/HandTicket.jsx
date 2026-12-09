@@ -1,15 +1,12 @@
 import { useEffect, useState } from 'react';
-import Icon from './Icon.jsx';
-import { BRANCH } from '../data/restaurant.js';
+import { Link } from 'react-router-dom';
 import { formatTime } from '../data/format.js';
+import { BRANCH } from '../data/restaurant.js';
+import GuestQr from './GuestQr.jsx';
+import Icon from './Icon.jsx';
 
 /**
- * After a party joins the list: the host hands them their number, and they take their place in the queue.
- *   'hand'    the ticket is printed at the host stand; drag it to the party (or tap it)
- *   'joining' the party holds it; their place in the queue lights up
- *   'done'    done; OK clears the card for the next party
- * Drag and drop is HTML's own (draggable, onDragOver, onDrop). Tapping the ticket does the same, because phones
- * do not drag.
+ * After a party joins the list: the host hands them their number (and guest code), and they take their place in the queue.
  */
 export default function HandTicket({ party, queue, onDone, onOpen }) {
   const [stage, setStage] = useState('hand');
@@ -23,7 +20,6 @@ export default function HandTicket({ party, queue, onDone, onOpen }) {
     setStage('joining');
   }
 
-  // The party walks to the waiting area by itself once it holds its number.
   useEffect(() => {
     if (stage !== 'joining') return undefined;
     const timer = setTimeout(() => setStage('done'), 900);
@@ -103,8 +99,12 @@ export default function HandTicket({ party, queue, onDone, onOpen }) {
             <p className="place-title">{party.name} party is number {party.position} in the queue</p>
             <p className="place-text">
               Joined at {formatTime(Date.parse(party.joinedAt))}, quoted about {party.quotedMinutes} min.
+              {party.guestCode && (
+                <> Guest code: <Link to={`/guest?code=${party.guestCode}`} className="mono strong">{party.guestCode}</Link>.</>
+              )}
               {' '}<button type="button" className="link-btn" onClick={() => onOpen(party.partyId)}>Open {party.partyId}’s record <Icon name="arrow" size={14} /></button>
             </p>
+            {party.guestCode && <GuestQr code={party.guestCode} size={96} />}
           </>
         )}
       </div>

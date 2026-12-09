@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import BackendBanner from '../../components/BackendBanner.jsx';
 import Dropdown from '../../components/Dropdown.jsx';
 import Icon from '../../components/Icon.jsx';
 import PartyNotebook from '../../components/PartyNotebook.jsx';
 import Problem from '../../components/Problem.jsx';
 import SectionTabs from '../../components/SectionTabs.jsx';
+import { SkeletonFloor, SkeletonLines } from '../../components/Skeleton.jsx';
 import TableTop from '../../components/TableTop.jsx';
 import { formatTime } from '../../data/format.js';
 import { explain } from '../../data/messages.js';
-import { BRANCH, SECTIONS, STATES } from '../../data/restaurant.js';
-import { useApp, useGet, usePartyList } from '../../state/AppContext.jsx';
+import { ALL_STATE_NAMES, BRANCH, SECTIONS, STATES } from '../../data/restaurant.js';
+import { useFloor, useTable } from '../../hooks/useTableTurn.js';
+import { useApp, usePartyList } from '../../state/AppContext.jsx';
+import { useToast } from '../../components/Toast.jsx';
 
 function Segmented({ label, options, value, onChange }) {
   return (
@@ -27,95 +31,156 @@ function Segmented({ label, options, value, onChange }) {
 /** What an action answered, in the person's words. `facts` names what was acted on, for a refusal's words. */
 function Outcome({ answer, facts, ok }) {
   if (!answer) return null;
-  if (answer.status < 300) return <p className="drawer-result is-ok"><Icon name="check" size={16} strokeWidth={2.4} /> {ok(answer.body)}</p>;
+  if (answer.status < 300 && answer.ok !== false) {
+    return <p className="drawer-result is-ok"><Icon name="check" size={16} strokeWidth={2.4} /> {ok(answer.body)}</p>;
+  }
   const { title, text } = explain(answer, facts);
   return <div className="drawer-result is-no"><Icon name="alert" size={16} /><div><strong>{title}</strong><p>{text}</p></div></div>;
 }
 
-/** The host seats a party here: every party can be picked, so each refusal can be reached. */
+/** The host assigns or seats a party here. */
 function SeatForm({ table }) {
   const { post } = useApp();
+  const { push } = useToast();
   const list = usePartyList();
   const [picked, setPicked] = useState(null);
   const [answer, setAnswer] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  if (!list) return null;
+  if (!list) return <SkeletonLines rows={2} label="Loading waitlist" />;
   const parties = [...list].sort((a, b) => (a.state === 'waiting' ? 0 : 1) - (b.state === 'waiting' ? 0 : 1));
-  // the first waiting party in line, until another is picked (the list is newest first, so it is the last one waiting)
   const party = picked ?? parties.filter((p) => p.state === 'waiting').at(-1)?.partyId ?? parties[0]?.partyId ?? '';
+
+  async function runAction(kind, path, body) {
+    setSubmitting(true);
+    try {
+      const res = await post(path, body);
+      setAnswer({ kind, ...res });
+      if (res.ok) push(`${table.no} updated (${kind.replace('_', ' ')}).`, 'ok');
+      else push(explain({ kind, ...res }, { partyId: table.partyId ?? party, table: table.no }).title, 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (table.state === 'assigned' && table.seatingId) {
+    return (
+      <div className="drawer-form">
+        <p className="field-label">Assigned to {table.partyId} · {table.seatingId}</p>
+        <div className="drawer-form-row">
+          <button type="button" className="btn btn-primary" disabled={submitting}
+            onClick={() => runAction('seat', `/seatings/${table.seatingId}/seat`)}>
+            Confirm seated
+          </button>
+          <button type="button" className="btn btn-soft" disabled={submitting}
+            onClick={() => runAction('no_show', `/parties/${table.partyId}/no-show`)}>
+            No-show
+          </button>
+          <button type="button" className="btn btn-soft" disabled={submitting}
+            onClick={() => runAction('cancel', `/parties/${table.partyId}/cancel`)}>
+            Cancel
+          </button>
+        </div>
+        <Outcome answer={answer} facts={{ partyId: table.partyId, table: table.no, seatingId: table.seatingId }}
+          ok={(b) => {
+            if (answer.kind === 'assign') return `${b.partyId} assigned to ${b.table}. Confirm seated when they arrive.`;
+            if (answer.kind === 'seat') return `${b.partyId} seated at ${b.table} after waiting ${b.waitedMinutes} min.`;
+            if (answer.kind === 'no_show') return `${b.partyId} marked as no-show; ${table.no} is free.`;
+            return `${b.partyId} removed from queue; ${table.no} is free.`;
+          }} />
+      </div>
+    );
+  }
+
   if (parties.length === 0) {
     return <p className="drawer-empty">Nobody is on the list yet. <Link to="/host/waitlist">Add a party to the waitlist</Link> to seat them here.</p>;
   }
+
   async function seat(e) {
     e.preventDefault();
     setPicked(party);
-    setAnswer(await post('/seatings', { partyId: party, table: table.no }));
+    await runAction('seat', '/seatings', { partyId: party, table: table.no });
   }
+
   return (
     <form className="drawer-form" onSubmit={seat}>
       <label className="field-label" htmlFor="seat-party">Seat a party at {table.no}</label>
       <div className="drawer-form-row">
         <Dropdown id="seat-party" label="Party to seat" value={party} onChange={(v) => { setPicked(v); setAnswer(null); }}
           options={parties.map((p) => ({ value: p.partyId, label: `${p.partyId} · ${p.name}`, note: `${p.covers} ${p.covers === 1 ? 'cover' : 'covers'} · ${p.state}` }))} />
-        <button type="submit" className="btn btn-primary">Seat</button>
+        <button type="submit" className="btn btn-primary" disabled={submitting}>Seat</button>
+        <button type="button" className="btn btn-soft" disabled={submitting}
+          onClick={() => { setPicked(party); runAction('assign', '/seatings/assign', { partyId: party, table: table.no }); }}>
+          Assign
+        </button>
       </div>
       <Outcome answer={answer} facts={{ partyId: party, table: table.no, seats: table.seats, covers: parties.find((p) => p.partyId === party)?.covers }}
-        ok={(b) => `${b.partyId} seated at ${b.table} after waiting ${b.waitedMinutes} min.`} />
+        ok={(b) => (answer.kind === 'assign'
+          ? `${b.partyId} assigned to ${b.table}. Confirm seated when they arrive.`
+          : `${b.partyId} seated at ${b.table} after waiting ${b.waitedMinutes} min.`)} />
     </form>
   );
 }
 
-/** Joseph marks the table: Leave when the party goes, Clear once it is wiped. A second press is refused. */
+/** Joseph marks the table: Confirm seated (if assigned), Leave when the party goes, Clear once wiped. */
 function StaffActions({ table }) {
   const { post } = useApp();
-  const onTable = useGet(`/branches/${BRANCH.code}/tables/${table.no}/seating`);
-  const current = onTable?.status === 200 ? onTable.body.seatingId : null;
-  // the seating this drawer has acted on: once the table is cleared it has none, and a second press is still refused
+  const { push } = useToast();
+  const current = table?.seatingId ?? null;
   const [seating, setSeating] = useState(null);
   const [answer, setAnswer] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
   const acting = current ?? seating;
 
-  if (!onTable) return null;
   if (!acting) return <p className="drawer-empty">Free. Nothing to mark here until a party is seated.</p>;
   async function act(kind) {
     setSeating(acting);
-    setAnswer({ kind, ...(await post(`/seatings/${acting}/${kind}`)) });
+    setSubmitting(true);
+    try {
+      const res = await post(`/seatings/${acting}/${kind}`);
+      setAnswer({ kind, ...res });
+      if (res.ok) push(`${table.no} ${kind === 'clear' ? 'cleared and ready' : kind === 'leave' ? 'marked left' : 'seated'}.`, 'ok');
+      else push(explain({ kind, ...res }, { seatingId: acting, table: table.no }).title, 'error');
+    } finally {
+      setSubmitting(false);
+    }
   }
   return (
     <div className="drawer-form">
       <p className="field-label">Seating {acting}</p>
       <div className="drawer-form-row">
-        <button type="button" className="btn btn-primary" onClick={() => act('leave')}><Icon name="door" size={16} /> Leave</button>
-        <button type="button" className="btn btn-soft" onClick={() => act('clear')}><Icon name="sparkle" size={16} /> Clear</button>
+        {table.state === 'assigned' && (
+          <button type="button" className="btn btn-primary" disabled={submitting} onClick={() => act('seat')}>
+            <Icon name="check" size={16} /> Seat
+          </button>
+        )}
+        <button type="button" className="btn btn-primary" disabled={submitting} onClick={() => act('leave')}><Icon name="door" size={16} /> Leave</button>
+        <button type="button" className="btn btn-soft" disabled={submitting} onClick={() => act('clear')}><Icon name="sparkle" size={16} /> Clear</button>
       </div>
       <Outcome answer={answer} facts={{ seatingId: acting }}
-        ok={(b) => (answer.kind === 'leave'
-          ? `The party left at ${formatTime(Date.parse(b.leftAt))}. The table needs clearing now.`
-          : `${b.table} is free. The party had it for ${b.turnMinutes} min.`)} />
+        ok={(b) => {
+          if (answer.kind === 'seat') return `${b.partyId} seated at ${b.table} after waiting ${b.waitedMinutes} min.`;
+          return answer.kind === 'leave'
+            ? `The party left at ${formatTime(Date.parse(b.leftAt))}. The table needs clearing now.`
+            : `${b.table} is free. The party had it for ${b.turnMinutes} min.`;
+        }} />
     </div>
   );
 }
 
-/**
- * One table, read on its own from GET /branches/Baner/tables/{no} (the number typed in the find box is sent as
- * text, so a slash or a % in it is still just a table that does not exist). ✕, a click outside or Esc closes it.
- */
 function TableDrawer({ no, mode, onClose, onOpenParty }) {
-  const answer = useGet(`/branches/${BRANCH.code}/tables/${encodeURIComponent(no)}`);
+  const tableQuery = useTable(no);
   const closeRef = useRef(null);
-  const table = answer?.status === 200 ? answer.body : null;
-  // the party this drawer has shown: after Clear the table names nobody, and its record is still there
+  const table = tableQuery.data ?? null;
   const [seen, setSeen] = useState(null);
   if (table?.partyId && table.partyId !== seen) setSeen(table.partyId);
   const party = table?.partyId ?? seen;
 
-  // The focus moves to ✕ when the drawer opens, and back where it was (the table, or the find box) when it closes.
   useEffect(() => {
     const before = document.activeElement;
     closeRef.current?.focus({ preventScroll: true });
     return () => before?.focus?.({ preventScroll: true });
   }, []);
-  // Esc closes the drawer; an Esc that already closed the drop-down inside it is left at that.
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose(); };
     window.addEventListener('keydown', onKey);
@@ -133,12 +198,21 @@ function TableDrawer({ no, mode, onClose, onOpenParty }) {
           <button ref={closeRef} type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
         </header>
 
-        {answer && !table && <Problem answer={answer} facts={{ table: no }} />}
+        {tableQuery.isLoading && <SkeletonLines rows={4} label={`Loading table ${no}`} />}
+        {tableQuery.isError && (
+          <Problem answer={tableQuery.error} facts={{ table: no }}>
+            {tableQuery.error?.networkError && (
+              <button type="button" className="btn btn-soft problem-action" onClick={() => tableQuery.refetch()}>
+                Retry
+              </button>
+            )}
+          </Problem>
+        )}
         {table && (
           <>
             <div className="drawer-table"><TableTop table={table} /></div>
             <dl className="facts">
-              <div><dt>State</dt><dd className={`state-word is-${table.state}`}>{STATES.find((s) => s.id === table.state)?.name}</dd></div>
+              <div><dt>State</dt><dd className={`state-word is-${table.state}`}>{ALL_STATE_NAMES[table.state] ?? table.state}</dd></div>
               {table.partyId && <div><dt>Party</dt><dd className="mono">{table.partyId}</dd></div>}
               {table.state === 'seated' && <div><dt>Seated for</dt><dd className="mono">{table.seatedMinutes} min</dd></div>}
             </dl>
@@ -153,11 +227,6 @@ function TableDrawer({ no, mode, onClose, onOpenParty }) {
   );
 }
 
-/**
- * The floor: GET /branches/Baner/tables with the filters as query parameters. The filters live in the
- * address bar, so a floor can be linked to, and a value the backend refuses shows its refusal. Meera
- * (host) seats parties from a table; Joseph (staff) marks a table left, then cleared.
- */
 export default function Floor({ mode }) {
   const [params, setParams] = useSearchParams();
   const [selected, setSelected] = useState(null);
@@ -166,14 +235,11 @@ export default function Floor({ mode }) {
 
   const section = params.get('section') ?? '';
   const state = params.get('state') ?? '';
-  const query = new URLSearchParams();
-  if (section) query.set('section', section);
-  if (state) query.set('state', state);
-  const base = `/branches/${BRANCH.code}/tables`;
-  const answer = useGet(`${base}${query.toString() ? `?${query}` : ''}`);
-  const everything = useGet(base);
-  const all = everything?.status === 200 ? everything.body.tables : [];
-  const shown = answer?.status === 200 ? answer.body.tables : [];
+  const filteredQuery = useFloor({ section, state });
+  const allQuery = useFloor();
+
+  const all = allQuery.data?.tables ?? [];
+  const shown = filteredQuery.data?.tables ?? [];
   const seated = all.filter((t) => t.state === 'seated');
   const longest = seated.reduce((max, t) => Math.max(max, t.seatedMinutes ?? 0), 0);
 
@@ -200,7 +266,11 @@ export default function Floor({ mode }) {
         {host && <SectionTabs personaId="host" />}
       </div>
 
-      {answer?.status === 200 && (
+      {filteredQuery.isError && filteredQuery.error?.networkError && (
+        <BackendBanner error={filteredQuery.error} onRetry={() => filteredQuery.refetch()} />
+      )}
+
+      {filteredQuery.isSuccess && (
         <div className="stats" style={{ '--stat-cols': 5 }}>
           <div className="stat"><span className="stat-label">Total tables</span><strong className="stat-value">{all.length}</strong><span className="stat-note">10 twos · 8 fours · 4 sixes</span></div>
           <div className="stat"><span className="stat-label">Free tables</span><strong className="stat-value is-free">{all.filter((t) => t.state === 'free').length}</strong><span className="stat-note">ready for a party</span></div>
@@ -215,9 +285,9 @@ export default function Floor({ mode }) {
           options={[['', 'All sections'], ...SECTIONS.map((s) => [s, s])]} />
         <Segmented label="State" value={state} onChange={(v) => setFilter('state', v)}
           options={[['', 'Any state'], ...STATES.map((s) => [s.id, s.name])]} />
-        {(section || state) && answer?.status === 200 && (
+        {(section || state) && filteredQuery.isSuccess && (
           <p className="filter-count" aria-live="polite">
-            <strong>{shown.length}</strong> shown · <strong className="is-free">{answer.body.free}</strong> free
+            <strong>{shown.length}</strong> shown · <strong className="is-free">{filteredQuery.data.free}</strong> free
           </p>
         )}
         <form className="search find-door" onSubmit={find}>
@@ -226,10 +296,14 @@ export default function Floor({ mode }) {
         </form>
       </div>
 
-      {!answer ? null : answer.status !== 200 ? (
-        <Problem answer={answer}>
-          <Link to={host ? '/host/floor' : '/staff'} className="btn btn-soft problem-action">Show the whole floor</Link>
-        </Problem>
+      {filteredQuery.isLoading ? (
+        <SkeletonFloor />
+      ) : filteredQuery.isError ? (
+        !filteredQuery.error?.networkError && (
+          <Problem answer={filteredQuery.error}>
+            <Link to={host ? '/host/floor' : '/staff'} className="btn btn-soft problem-action">Show the whole floor</Link>
+          </Problem>
+        )
       ) : shown.length === 0 ? (
         <div className="empty">
           <Icon name="grid" size={28} />
@@ -247,7 +321,6 @@ export default function Floor({ mode }) {
                   <span>{s}</span>
                   <span className="mono">{tables.filter((t) => t.state === 'free').length}/{tables.length} free</span>
                 </header>
-                {/* laid out like the room: a row of two-tops, a row of four-tops, a row of six-tops */}
                 {[2, 4, 6].map((seats) => {
                   const row = tables.filter((t) => t.seats === seats);
                   if (row.length === 0) return null;
