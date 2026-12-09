@@ -8,9 +8,11 @@ import { expect, test } from '@playwright/test';
 
 const FRONTEND_DIR = resolve(process.cwd());
 const BACKEND_DIR = resolve(FRONTEND_DIR, '..', 'backend');
-const PYTHON_EXE = process.platform === 'win32'
-  ? join(BACKEND_DIR, '.venv', 'Scripts', 'python.exe')
-  : join(BACKEND_DIR, '.venv', 'bin', 'python');
+const PYTHON_EXE =
+  process.env.PLAYWRIGHT_PYTHON ||
+  (process.platform === 'win32'
+    ? join(BACKEND_DIR, '.venv', 'Scripts', 'python.exe')
+    : join(BACKEND_DIR, '.venv', 'bin', 'python'));
 
 function freePort() {
   return new Promise((res, rej) => {
