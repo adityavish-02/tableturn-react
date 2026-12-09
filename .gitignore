@@ -7,3 +7,5 @@ test-results/
 .env.local
 .env.*.local
 !.env.example
+DEMO_CREDENTIALS.local.txt
+*.local.txt

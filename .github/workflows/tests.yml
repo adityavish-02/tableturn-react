@@ -5,8 +5,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: "22"
           cache: npm
@@ -19,11 +19,11 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           path: frontend
       - name: Checkout backend repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: adityavish-02/tableturn-python
           ref: ${{ github.ref_name }}
@@ -31,12 +31,12 @@ jobs:
         continue-on-error: true
       - name: Fallback checkout backend default integration branch if ref differs
         if: hashFiles('backend/requirements.txt') == ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: adityavish-02/tableturn-python
           ref: feat/full-stack-integration
           path: backend
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Setup backend venv
@@ -45,7 +45,7 @@ jobs:
           python -m venv .venv
           .venv/bin/pip install --upgrade pip
           .venv/bin/pip install -r requirements-dev.txt
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: "22"
           cache: npm
@@ -60,7 +60,7 @@ jobs:
         run: npx playwright test
       - name: Upload Playwright trace on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: playwright-traces
           path: frontend/test-results
@@ -68,6 +68,6 @@ jobs:
   docker-build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Build production frontend Docker image
         run: docker build --build-arg VITE_API_BASE_URL=https://api.example.com -t tableturn-frontend:ci .
