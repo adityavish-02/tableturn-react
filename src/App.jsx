@@ -3,6 +3,7 @@ import ErrorBoundary from './components/ErrorBoundary.jsx';
 import Header from './components/Header.jsx';
 import RequireAuth from './components/RequireAuth.jsx';
 import ScrollThumb from './components/ScrollThumb.jsx';
+import { useRealtimeSync } from './hooks/useRealtimeSync.js';
 import MyWait from './pages/guest/MyWait.jsx';
 import Floor from './pages/host/Floor.jsx';
 import Waitlist from './pages/host/Waitlist.jsx';
@@ -12,12 +13,20 @@ import Events from './pages/manager/Events.jsx';
 import Settings from './pages/manager/Settings.jsx';
 import Users from './pages/manager/Users.jsx';
 import Welcome from './pages/Welcome.jsx';
+import { useAuth } from './state/AuthContext.jsx';
 
 export default function App() {
   const { pathname } = useLocation();
+  const { isAuthenticated, auth } = useAuth();
+  const token = auth?.accessToken;
+  const staffSync = useRealtimeSync({
+    path: token ? `/stream/staff?token=${encodeURIComponent(token)}` : null,
+    enabled: Boolean(isAuthenticated && token),
+  });
+
   return (
     <div className="app">
-      <Header />
+      <Header connectionStatus={staffSync} />
       <ScrollThumb />
       <ErrorBoundary>
         {/* The key restarts the page's entrance animation on every navigation. */}

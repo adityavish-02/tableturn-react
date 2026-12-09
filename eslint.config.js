@@ -21,6 +21,7 @@ export default [
         URLSearchParams: 'readonly',
         AbortController: 'readonly',
         DOMException: 'readonly',
+        Event: 'readonly',
         EventSource: 'readonly',
         ResizeObserver: 'readonly',
         globalThis: 'readonly',
