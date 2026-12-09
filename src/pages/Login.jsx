@@ -8,13 +8,11 @@ import { PERSONAS } from '../data/personas.js';
 import { BRANCH } from '../data/restaurant.js';
 import { homeForRole, useAuth } from '../state/AuthContext.jsx';
 
-const DEMO_PASSWORDS = {
-  host: import.meta.env?.VITE_DEMO_HOST_PASSWORD || 'meera-demo-pass',
-  staff: import.meta.env?.VITE_DEMO_STAFF_PASSWORD || 'joseph-demo-pass',
-  manager: import.meta.env?.VITE_DEMO_MANAGER_PASSWORD || 'ravi-demo-pass',
-};
-
-const DEMO_ENABLED = import.meta.env?.VITE_ENABLE_DEMO_LOGIN !== 'false';
+function configuredDemoPassword(envKey) {
+  const val = import.meta.env?.[envKey]?.trim() ?? '';
+  if (!val || val.startsWith('REPLACE_WITH_')) return '';
+  return val;
+}
 
 export default function Login() {
   const [params] = useSearchParams();
@@ -28,6 +26,13 @@ export default function Login() {
   const [errorAnswer, setErrorAnswer] = useState(null);
 
   const nextPath = params.get('next');
+  const demoEnabled = import.meta.env?.VITE_ENABLE_DEMO_LOGIN === 'true';
+  const demoPasswords = {
+    host: configuredDemoPassword('VITE_DEMO_HOST_PASSWORD'),
+    staff: configuredDemoPassword('VITE_DEMO_STAFF_PASSWORD'),
+    manager: configuredDemoPassword('VITE_DEMO_MANAGER_PASSWORD'),
+  };
+  const demoPersonas = demoEnabled ? PERSONAS.filter((p) => Boolean(demoPasswords[p.id])) : [];
 
   async function doLogin(u, p) {
     setSubmitting(true);
@@ -104,20 +109,20 @@ export default function Login() {
           </fieldset>
         </form>
 
-        {DEMO_ENABLED && (
+        {demoPersonas.length > 0 && (
           <div className="card" style={{ padding: 24 }}>
             <h2 className="section-title">Demo accounts</h2>
             <p className="section-sub" style={{ marginBottom: 16 }}>
               One-click sign-in with seeded environment credentials for evaluating each role.
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {PERSONAS.map((p) => (
+              {demoPersonas.map((p) => (
                 <button
                   key={p.id}
                   type="button"
                   className="pick-party"
                   disabled={submitting}
-                  onClick={() => doLogin(p.username, DEMO_PASSWORDS[p.id])}
+                  onClick={() => doLogin(p.username, demoPasswords[p.id])}
                 >
                   <Avatar persona={p} size={32} />
                   <div style={{ textAlign: 'left' }}>

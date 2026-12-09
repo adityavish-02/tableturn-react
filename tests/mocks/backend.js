@@ -45,9 +45,9 @@ export function createMockBackend() {
     seatings: [],
     events: [],
     users: [
-      { id: 1, username: 'meera', display_name: 'Meera', role: 'host', password: 'meera-demo-pass', is_active: true },
-      { id: 2, username: 'joseph', display_name: 'Joseph', role: 'staff', password: 'joseph-demo-pass', is_active: true },
-      { id: 3, username: 'ravi', display_name: 'Ravi', role: 'manager', password: 'ravi-demo-pass', is_active: true },
+      { id: 1, username: 'meera', display_name: 'Meera', role: 'host', password: 'test-fixture-host-pw', is_active: true },
+      { id: 2, username: 'joseph', display_name: 'Joseph', role: 'staff', password: 'test-fixture-staff-pw', is_active: true },
+      { id: 3, username: 'ravi', display_name: 'Ravi', role: 'manager', password: 'test-fixture-manager-pw', is_active: true },
     ],
   };
 

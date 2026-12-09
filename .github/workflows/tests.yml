@@ -1,5 +1,6 @@
 name: tests
 on: [push, pull_request]
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -8,5 +9,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: rm -f package-lock.json && npm install
-      - run: npx vitest run
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npx vitest run --coverage
+      - run: npm run build
